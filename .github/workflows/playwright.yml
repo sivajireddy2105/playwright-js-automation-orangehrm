@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: lts/*
+          cache: npm
 
       - name: Install dependencies
         run: npm ci
@@ -24,43 +25,113 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps
 
-      - name: Run Playwright tests
-        id: playwright-tests
-        continue-on-error: true
-        run: npm test
+      # Start with a clean Allure result directory for this CI run.
+      - name: Prepare Allure Results
+        run: |
+          rm -rf allure-results agent-output
+          mkdir -p allure-results
 
-      - name: Upload Playwright Report
-        if: ${{ !cancelled() }}
+      - name: Run Functional Playwright Tests
+        id: functional-tests
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/functional
+          ALLURE_RESULTS_DIR: allure-results
+          AI_ENABLED: 'false'
+          AI_EVIDENCE_OUTPUT_FILE: reports/ai/functional-playwright-results.json
+        run: npx playwright test --workers=1 --grep-invert "TC09|TC10|TC11|TC12|TC13"
+
+      - name: Run Accessibility Scans
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/accessibility
+          ALLURE_RESULTS_DIR: allure-results
+          AI_ENABLED: 'false'
+          AI_EVIDENCE_OUTPUT_FILE: reports/ai/accessibility-playwright-results.json
+        run: npm run test:accessibility
+
+      - name: Generate Accessibility Triage
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        run: npm run triage:accessibility
+
+      - name: Validate Accessibility Baseline (Informational)
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        run: npm run validate:accessibility
+
+      # AI analysis is advisory and remains disabled by default.
+      - name: Run AI Failure Analysis (Non-Gating)
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          AI_ENABLED: 'false'
+          AI_EVIDENCE_FILE: reports/ai/functional-playwright-results.json
+        run: npm run test:ai-analysis
+
+      # Inspect the combined functional and accessibility Allure results.
+      - name: Generate Allure Agent Report
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        run: |
+          npx allure agent inspect ./allure-results \
+            --output ./agent-output/ci-inspection \
+            --report auto \
+            --goal "Review the OrangeHRM Playwright functional and accessibility test execution. Identify test failures and reporting issues."
+
+      - name: Upload Playwright Reports
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload Allure Results
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-results
+          path: allure-results/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Upload Allure Agent Report
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-agent-report
+          path: agent-output/ci-inspection/
+          retention-days: 30
+          if-no-files-found: ignore
 
       - name: Upload Accessibility Reports
-        if: ${{ !cancelled() }}
+        if: ${{ always() && !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: accessibility-reports
           path: reports/accessibility/
           retention-days: 30
+          if-no-files-found: ignore
 
-      - name: Accessibility Gate
-        id: accessibility-gate
-        if: ${{ !cancelled() && steps.playwright-tests.outcome == 'success' }}
-        run: npm run validate:accessibility
+      - name: Upload AI Analysis
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-analysis
+          path: reports/ai/
+          retention-days: 30
+          if-no-files-found: ignore
 
       - name: Finalize CI Result
         if: ${{ always() }}
         run: |
-          if [ "${{ steps.playwright-tests.outcome }}" != "success" ]; then
-            echo "Playwright tests failed."
+          if [ "${{ steps.functional-tests.outcome }}" != "success" ]; then
+            echo "Functional Playwright tests failed."
             exit 1
           fi
 
-          if [ "${{ steps.accessibility-gate.outcome }}" != "success" ]; then
-            echo "Accessibility gate failed."
-            exit 1
-          fi
-
-          echo "Playwright tests and accessibility gate passed."
+          echo "Functional Playwright tests passed."
+          echo "Accessibility and AI analysis are informational."

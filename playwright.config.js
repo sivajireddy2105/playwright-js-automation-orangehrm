@@ -27,10 +27,33 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   // workers: 1,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
-  
+
   reporter: [
     ['line'],
-    ['html', { outputFolder: 'playwright-report', open: 'never' }]
+    [
+      './ai/playwrightEvidenceReporter.js',
+      {
+        outputFile:
+          process.env.AI_EVIDENCE_OUTPUT_FILE ||
+          'reports/ai/playwright-results.json'
+      }
+    ],
+    [
+      'allure-playwright',
+      {
+        resultsDir: 'allure-results',
+        detail: true,
+        suiteTitle: true
+      }
+    ],
+    [
+      'html',
+      {
+        outputFolder:
+          process.env.PLAYWRIGHT_HTML_OUTPUT_DIR || 'playwright-report',
+        open: 'never'
+      }
+    ]
   ],
 
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */

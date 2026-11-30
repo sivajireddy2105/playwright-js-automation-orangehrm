@@ -1,6 +1,6 @@
 
 # Playwright
-node_modules/
+/node_modules/
 /test-results/
 /playwright-report/
 /blob-report/
@@ -9,3 +9,10 @@ node_modules/
 
 # Accessibility reports
 /reports/
+.env
+.env.*
+!.env.example
+/reports/ai/
+/allure-results/
+/allure-report/
+/agent-output/

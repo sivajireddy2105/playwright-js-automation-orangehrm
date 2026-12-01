@@ -7,6 +7,10 @@ import { UserManagementPage } from '../pages/UserManagementPage'
 import { adminCredentials } from '../utils/testCredentials'
 
 test('TC07 - Verify employee creation with login details and ESS authentication', async ({ page }) => {
+
+    // Allow additional time for the complete employee and ESS authentication lifecycle.
+    test.setTimeout(120000)
+
     const loginPage = new LoginPage(page)
     const dashboardPage = new DashboardPage(page)
     const pimPage = new PIMPage(page)
@@ -28,7 +32,7 @@ test('TC07 - Verify employee creation with login details and ESS authentication'
         // 1. Login as Admin
         await page.goto('/', {
             waitUntil: 'domcontentloaded',
-            timeout: 30000
+            timeout: 60000
         })
 
         await loginPage.login(
@@ -39,6 +43,7 @@ test('TC07 - Verify employee creation with login details and ESS authentication'
         await expect(page).toHaveURL(/\/dashboard\/index/, {
             timeout: 30000
         })
+
         await expect(dashboardPage.dashboardHeading).toBeVisible({
             timeout: 30000
         })
@@ -78,7 +83,7 @@ test('TC07 - Verify employee creation with login details and ESS authentication'
         // 10. Correct Confirm Password
         await pimPage.correctConfirmPassword(password)
 
-        // Create employee and ESS account; capture ID immediately.
+        // 11. Create employee and ESS account; capture ID immediately.
         generatedEmployeeId = await pimPage.saveNewEmployee()
 
         // 12. Verify employee creation

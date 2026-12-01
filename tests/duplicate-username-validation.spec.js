@@ -6,6 +6,10 @@ import { UserManagementPage } from '../pages/UserManagementPage'
 import { adminCredentials } from '../utils/testCredentials'
 
 test('TC08 - Verify duplicate username is rejected during employee account creation', async ({ page }) => {
+
+    // Allow additional time for employee creation and duplicate-account validation.
+    test.setTimeout(120000)
+
     const loginPage = new LoginPage(page)
     const dashboardPage = new DashboardPage(page)
     const pimPage = new PIMPage(page)

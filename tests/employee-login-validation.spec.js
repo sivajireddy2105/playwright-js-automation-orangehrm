@@ -6,6 +6,10 @@ import { PIMPage } from '../pages/PIMPage'
 
 test('TC07 - Verify employee creation with login details and ESS authentication', async ({ page }) => {
 
+    // This end-to-end flow creates an employee, provisions ESS credentials, and verifies a second login.
+    // Allow additional time for the shared OrangeHRM demo environment, without changing global timeouts.
+    test.setTimeout(120000)
+
     const loginPage = new LoginPage(page)
     const dashboardPage = new DashboardPage(page)
     const pimPage = new PIMPage(page)
@@ -24,7 +28,7 @@ test('TC07 - Verify employee creation with login details and ESS authentication'
     // --------------------------------------------------
     await page.goto('/', {
         waitUntil: 'domcontentloaded',
-        timeout: 30000
+        timeout: 60000
     })
 
     await loginPage.login('Admin', 'admin123')

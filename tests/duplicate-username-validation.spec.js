@@ -6,6 +6,10 @@ import { PIMPage } from '../pages/PIMPage'
 
 test('TC08 - Verify duplicate username is rejected during employee account creation', async ({ page }) => {
 
+    // This scenario creates two employees and validates a duplicate account across both forms.
+    // Keep the extended allowance local to this end-to-end test.
+    test.setTimeout(120000)
+
     const loginPage = new LoginPage(page)
     const dashboardPage = new DashboardPage(page)
     const pimPage = new PIMPage(page)

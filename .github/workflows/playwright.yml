@@ -61,6 +61,17 @@ jobs:
         continue-on-error: true
         run: npm run validate:accessibility
 
+      # Generate history from the committed reference without modifying it.
+      - name: Generate Accessibility Finding History (Non-Gating)
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          ACCESSIBILITY_HISTORY_FILE: reports/accessibility/ci-accessibility-finding-history.json
+        run: |
+          mkdir -p reports/accessibility
+          cp config/accessibility-finding-history.json "$ACCESSIBILITY_HISTORY_FILE"
+          npm run history:accessibility
+
       # AI analysis is advisory and remains disabled by default.
       - name: Run AI Failure Analysis (Non-Gating)
         if: ${{ always() && !cancelled() }}

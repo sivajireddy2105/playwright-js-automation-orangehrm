@@ -59,7 +59,29 @@ jobs:
       - name: Validate Accessibility Baseline (Informational)
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
+        env:
+          ACCESSIBILITY_VALIDATION_MODE: informational
+          ACCESSIBILITY_VALIDATION_OUTPUT_FILE: reports/accessibility/accessibility-validation.json
         run: npm run validate:accessibility
+
+      # Generate history from the committed reference without modifying it.
+      - name: Generate Accessibility Finding History (Non-Gating)
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          ACCESSIBILITY_HISTORY_FILE: reports/accessibility/ci-accessibility-finding-history.json
+        run: |
+          mkdir -p reports/accessibility
+          cp config/accessibility-finding-history.json "$ACCESSIBILITY_HISTORY_FILE"
+          npm run history:accessibility
+
+      # Publish a concise, machine-generated accessibility summary in the Actions run.
+      - name: Generate Accessibility Execution Summary
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          ACCESSIBILITY_SUMMARY_EXPECTED_SCANS: '15'
+        run: npm run summary:accessibility
 
       # AI analysis is advisory and remains disabled by default.
       - name: Run AI Failure Analysis (Non-Gating)

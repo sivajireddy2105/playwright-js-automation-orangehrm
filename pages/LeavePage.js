@@ -42,26 +42,36 @@ export class LeavePage {
 
         this.leaveTypeGroup = page.locator('.oxd-input-group')
             .filter({
-                has: page.getByText('Leave Type', { exact: true })
+                has: page.getByText('Leave Type', {
+                    exact: true
+                })
             })
 
         this.leaveTypeDropdown = this.leaveTypeGroup.locator(
-            '.oxd-select-text-input'
+            '.oxd-select-text'
         )
 
         this.leaveBalance = page.locator(
             '.orangehrm-leave-balance-text'
         )
 
+        this.leaveTypeOptions = page.locator(
+            '.oxd-select-option:visible'
+        )
+
         // From Date and To Date fields.
         this.fromDateGroup = page.locator('.oxd-input-group')
             .filter({
-                has: page.getByText('From Date', { exact: true })
+                has: page.getByText('From Date', {
+                    exact: true
+                })
             })
 
         this.toDateGroup = page.locator('.oxd-input-group')
             .filter({
-                has: page.getByText('To Date', { exact: true })
+                has: page.getByText('To Date', {
+                    exact: true
+                })
             })
 
         this.fromDate = this.fromDateGroup.getByPlaceholder(
@@ -86,7 +96,9 @@ export class LeavePage {
         // Comments field.
         this.commentsBox = page.locator('.oxd-input-group')
             .filter({
-                has: page.getByText('Comments', { exact: true })
+                has: page.getByText('Comments', {
+                    exact: true
+                })
             })
             .locator('textarea')
 
@@ -94,6 +106,22 @@ export class LeavePage {
             name: 'Apply',
             exact: true
         })
+
+        this.partialDaysLabel = page.getByText('Partial Days', {
+            exact: true
+        })
+
+        this.partialDaysDropdown = page.locator('.oxd-input-group')
+            .filter({
+                has: this.partialDaysLabel
+            })
+            .locator('.oxd-select-text-input')
+
+        this.durationDropdown = page.locator('.oxd-input-group')
+            .filter({
+                has: this.durationLabel
+            })
+            .locator('.oxd-select-text-input')
 
         // --------------------------------------------------
         // Submission feedback locators
@@ -113,28 +141,45 @@ export class LeavePage {
             exact: true
         })
 
-        this.leaveListFilter = page.locator('.oxd-table-filter')
+        this.leaveListFilter = page.locator(
+            '.oxd-table-filter'
+        )
 
         this.leaveListFromDate = this.leaveListFilter
-            .getByPlaceholder('yyyy-dd-mm', { exact: true })
+            .getByPlaceholder('yyyy-dd-mm', {
+                exact: true
+            })
             .nth(0)
 
         this.leaveListToDate = this.leaveListFilter
-            .getByPlaceholder('yyyy-dd-mm', { exact: true })
+            .getByPlaceholder('yyyy-dd-mm', {
+                exact: true
+            })
             .nth(1)
 
-        this.searchButton = this.leaveListFilter.getByRole('button', {
-            name: 'Search',
-            exact: true
-        })
-
-        this.leaveListTable = page.locator('.oxd-table-body')
-
-        this.leaveListLoader = page.locator('.oxd-table-loader')
-
-        this.leaveListRows = this.leaveListTable.locator(
-            '.oxd-table-row'
+        this.searchButton = this.leaveListFilter.getByRole(
+            'button',
+            {
+                name: 'Search',
+                exact: true
+            }
         )
+
+        this.leaveListTable = page.locator(
+            '.oxd-table-body'
+        )
+
+        this.leaveListLoader = page.locator(
+            '.oxd-table-loader'
+        )
+
+        this.noLeaveListRecords = page.getByText(
+            'No Records Found',
+            { exact: true }
+        )
+
+        this.leaveListRows = this.page
+            .locator('.oxd-table-body .oxd-table-row')
     }
 
     // ==================================================
@@ -142,244 +187,390 @@ export class LeavePage {
     // ==================================================
 
     async navigateToLeave() {
+        await expect(this.leaveMenu).toBeVisible({
+            timeout: 15000
+        })
+
         await this.leaveMenu.click()
 
-        try {
-            await expect(this.page).toHaveURL(
-                /\/leave\/viewLeaveList/,
-                { timeout: 15000 }
-            )
+        await expect(this.page).toHaveURL(
+            /\/leave\/viewLeaveList/,
+            { timeout: 15000 }
+        )
 
-            await expect(this.leaveListHeading).toBeVisible({
-                timeout: 15000
-            })
+        await expect(this.leaveListHeading).toBeVisible({
+            timeout: 15000
+        })
 
-            await expect(this.applyLeaveLink).toBeVisible({
-                timeout: 10000
-            })
-
-        } catch (error) {
-            console.log('\n========== LEAVE NAVIGATION DEBUG ==========')
-            console.log('Current URL:', this.page.url())
-            console.log('Page title:', await this.page.title())
-
-            console.log(
-                'Visible page content:',
-                (await this.page.locator('body').innerText()).slice(0, 4000)
-            )
-
-            console.log(
-                'Leave List heading count:',
-                await this.leaveListHeading.count()
-            )
-
-            console.log(
-                'Application loader count:',
-                await this.formLoader.count()
-            )
-
-            console.log('============================================\n')
-
-            throw error
-        }
+        await expect(this.applyLeaveLink).toBeVisible({
+            timeout: 10000
+        })
     }
 
     async navigateToApplyLeave() {
+        if (
+            await this.applyLeaveHeading.isVisible().catch(() => false)
+        ) {
+            return
+        }
+
         await expect(this.applyLeaveLink).toBeVisible({
             timeout: 15000
         })
 
         await this.applyLeaveLink.click()
 
-        // Wait until the Apply Leave page is displayed.
+        await expect(this.page).toHaveURL(
+            /\/leave\/applyLeave/,
+            { timeout: 15000 }
+        )
+
         await expect(this.applyLeaveHeading).toBeVisible({
-            timeout: 20000
+            timeout: 15000
         })
 
-        // Wait until the form loader stops intercepting interactions.
-        await expect(this.formLoader).toBeHidden({
-            timeout: 20000
+        // Wait for either a usable Leave Type dropdown or
+        // the explicit no-entitlement message.
+        await this.waitForLeaveAvailabilityState()
+    }
+
+    async navigateToLeaveList() {
+        if (
+            await this.leaveListHeading.isVisible().catch(() => false)
+        ) {
+            return
+        }
+
+        await expect(this.leaveListLink).toBeVisible({
+            timeout: 15000
         })
 
-        // Confirm the form has reached a meaningful state.
-        await expect(
-            this.noLeaveBalanceMessage.or(this.leaveTypeDropdown)
-        ).toBeVisible({
+        await this.leaveListLink.click()
+
+        await expect(this.page).toHaveURL(
+            /\/leave\/viewLeaveList/,
+            { timeout: 15000 }
+        )
+
+        await expect(this.leaveListHeading).toBeVisible({
             timeout: 15000
         })
     }
 
-    async navigateToLeaveList() {
-        await this.leaveListLink.click()
-
-        await expect(this.leaveListHeading).toBeVisible({
-            timeout: 30000
-        })
-
-        await expect(this.formLoader).toBeHidden({
-            timeout: 30000
-        })
-    }
-
     // ==================================================
-    // Leave availability and leave type selection
+    // Leave availability
     // ==================================================
 
-    async hasLeaveBalanceOptions() {
+
+    async waitForLeaveAvailabilityState() {
         await expect(this.applyLeaveHeading).toBeVisible({
             timeout: 30000
         })
 
-        await expect(
-            this.noLeaveBalanceMessage.or(this.leaveTypeDropdown)
-        ).toBeVisible({
-            timeout: 30000
-        })
+        // Wait until the page reaches one of its actual availability states.
+        await expect.poll(
+            async () => {
+                const noBalanceVisible =
+                    await this.noLeaveBalanceMessage
+                        .isVisible()
+                        .catch(() => false)
 
-        if (await this.noLeaveBalanceMessage.isVisible()) {
+                if (noBalanceVisible) {
+                    return 'unavailable'
+                }
+
+                const dropdownVisible =
+                    await this.leaveTypeDropdown
+                        .isVisible()
+                        .catch(() => false)
+
+                if (!dropdownVisible) {
+                    return 'loading'
+                }
+
+                // A visible dropdown is not necessarily interactive.
+                const loaderVisible =
+                    await this.formLoader
+                        .isVisible()
+                        .catch(() => false)
+
+                if (loaderVisible) {
+                    return 'loading'
+                }
+
+                return 'available'
+            },
+            {
+                timeout: 30000,
+                intervals: [250, 500, 1000]
+            }
+        ).not.toBe('loading')
+    }
+
+    async hasLeaveBalanceOptions() {
+        await this.waitForLeaveAvailabilityState()
+
+        const noBalanceVisible =
+            await this.noLeaveBalanceMessage
+                .isVisible()
+                .catch(() => false)
+
+        if (noBalanceVisible) {
             return false
         }
 
-        await expect(this.leaveTypeDropdown).toBeVisible()
-
-        return true
+        return this.leaveTypeDropdown
+            .isVisible()
+            .catch(() => false)
     }
 
-    // Retrieve all available leave types dynamically.
+    // ==================================================
+    // Leave type selection and API balance retrieval
+    // ==================================================
+
     async getLeaveTypeOptions() {
+        const canApplyLeave =
+            await this.hasLeaveBalanceOptions()
+
+        if (!canApplyLeave) {
+            return []
+        }
+
         await this.leaveTypeDropdown.click()
 
-        const options = this.page.locator('.oxd-select-option')
+        await expect(this.leaveTypeOptions.first()).toBeVisible({
+            timeout: 5000
+        })
 
-        await expect(options.first()).toBeVisible()
-
-        const optionTexts = await options.allTextContents()
+        const optionTexts =
+            await this.leaveTypeOptions.allTextContents()
 
         await this.page.keyboard.press('Escape')
 
         return optionTexts
             .map(option => option.trim())
-            .filter(option => option && option !== '-- Select --')
+            .filter(option =>
+                option &&
+                option !== '-- Select --' &&
+                option !== 'No Records Found'
+            )
     }
 
-    // Read the balance for the currently selected leave type.
     async getLeaveBalance() {
-        await expect(this.leaveBalance).toBeVisible()
+        const visibleBalance = this.leaveBalance.last()
 
-        const balanceText = (
-            await this.leaveBalance.textContent()
-        )?.trim() ?? ''
-
-        const balance = Number.parseFloat(balanceText)
-
-        if (Number.isNaN(balance)) {
-            throw new Error(
-                `Unable to read leave balance: ${balanceText}`
-            )
-        }
-
-        return balance
-    }
-
-    // Inspect every available leave type and select the one
-    // with the highest available balance.
-
-    async selectAvailableLeaveType() {
-        // Open the dropdown and collect its available options.
-        await this.leaveTypeDropdown.click()
-
-        const options = this.page.locator('.oxd-select-option')
-
-        await expect(options.first()).toBeVisible()
-
-        const availableTypes = (await options.allTextContents())
-            .map(option => option.trim())
-            .filter(option => option && option !== '-- Select --')
-
-        if (availableTypes.length === 0) {
-            throw new Error(
-                'The Leave Type dropdown contains no selectable options.'
-            )
-        }
-
-        const leaveTypeBalances = []
-
-        const escapeRegExp = value =>
-            value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-        for (let index = 0; index < availableTypes.length; index++) {
-            const leaveType = availableTypes[index]
-
-            // The first iteration uses the already-open dropdown.
-            // Later iterations reopen it after the previous selection.
-            if (index > 0) {
-                await this.leaveTypeDropdown.click()
-            }
-
-            const selectedOption = options.filter({
-                hasText: new RegExp(
-                    `^${escapeRegExp(leaveType)}$`
-                )
-            })
-
-            await expect(selectedOption).toBeVisible({
-                timeout: 10000
-            })
-
-            await selectedOption.click()
-
-            await expect(this.leaveTypeDropdown)
-                .toHaveText(leaveType)
-
-            await expect(this.formLoader)
-                .toBeHidden({ timeout: 15000 })
-
-            const balance = await this.getLeaveBalance()
-
-            leaveTypeBalances.push({
-                leaveType,
-                balance
-            })
-        }
-
-        // Identify the leave type with the highest available balance.
-        const highestBalance = leaveTypeBalances.reduce(
-            (highest, current) =>
-                current.balance > highest.balance
-                    ? current
-                    : highest
-        )
-
-        // Re-select the leave type with the highest balance.
-        await this.leaveTypeDropdown.click()
-
-        const highestOption = options.filter({
-            hasText: new RegExp(
-                `^${escapeRegExp(highestBalance.leaveType)}$`
-            )
+        await expect(visibleBalance).toBeVisible({
+            timeout: 15000
         })
 
-        await expect(highestOption).toBeVisible({
+        const balanceText = (
+            await visibleBalance.innerText()
+        ).trim()
+
+        const match = balanceText.match(
+            /(\d+(?:\.\d+)?)/
+        )
+
+        if (!match) {
+            throw new Error(
+                `Unable to read numeric leave balance: "${balanceText}"`
+            )
+        }
+
+        return Number.parseFloat(match[1])
+    }
+
+    // Retrieve the balance API response for a selected leave type.
+
+    async waitForLeaveBalanceResponse(selectionLocator) {
+        const responsePromise = this.page.waitForResponse(
+            response => {
+                const url = new URL(response.url())
+
+                return (
+                    response.request().method() === 'GET' &&
+                    /\/api\/v2\/leave\/leave-balance\/leave-type\/\d+$/
+                        .test(url.pathname)
+                )
+            },
+            {
+                timeout: 15000
+            }
+        )
+
+        await selectionLocator.click()
+
+        const response = await responsePromise
+
+        if (!response.ok()) {
+            throw new Error(
+                `Leave balance API failed: HTTP ${response.status()}`
+            )
+        }
+
+        const body = await response.json()
+
+        const result = {
+            balance: body?.data?.balance?.balance,
+            leaveTypeName: body?.meta?.leaveType?.name,
+            leaveTypeId: body?.meta?.leaveType?.id
+        }
+
+        if (
+            result.leaveTypeName == null ||
+            result.balance == null ||
+            result.leaveTypeId == null
+        ) {
+            throw new Error(
+                `Invalid leave balance API response: ${JSON.stringify(body)}`
+            )
+        }
+
+        return result
+    }
+
+    // Select an eligible leave type dynamically.
+    // Keep the dropdown open while collecting options.
+    // Reopen it only when checking another leave type.
+
+    async selectAvailableLeaveType(
+        minimumBalance = 1,
+        preferredType = null
+    ) {
+        await expect(this.applyLeaveHeading).toBeVisible({
+            timeout: 15000
+        })
+
+        // Check entitlement before accessing the dropdown.
+        const canApplyLeave =
+            await this.hasLeaveBalanceOptions()
+
+        if (!canApplyLeave) {
+            return {
+                available: false,
+                reason:
+                    'The Apply Leave page reports no eligible leave balance options.'
+            }
+        }
+
+        await expect(this.leaveTypeDropdown).toBeVisible({
             timeout: 10000
         })
 
-        await highestOption.click()
+        await this.leaveTypeDropdown.click()
 
-        await expect(this.leaveTypeDropdown)
-            .toHaveText(highestBalance.leaveType)
+        const firstOption = this.leaveTypeOptions.first()
 
-        await expect(this.formLoader)
-            .toBeHidden({ timeout: 15000 })
+        try {
+            await expect(firstOption).toBeVisible({
+                timeout: 5000
+            })
+        } catch {
+            return {
+                available: false,
+                reason:
+                    'The Leave Type dropdown contained no selectable leave types.'
+            }
+        }
 
-        const finalBalance = await this.getLeaveBalance()
+        const availableTypes =
+            (await this.leaveTypeOptions.allTextContents())
+                .map(option => option.trim())
+                .filter(option =>
+                    option &&
+                    option !== '-- Select --' &&
+                    option !== 'No Records Found'
+                )
+
+        if (
+            preferredType &&
+            !availableTypes.includes(preferredType)
+        ) {
+            await this.page.keyboard.press('Escape')
+
+            return {
+                available: false,
+                reason:
+                    `The requested leave type "${preferredType}" is not available.`
+            }
+        }
+
+        const typesToCheck = preferredType
+            ? [preferredType]
+            : availableTypes
+
+        for (
+            let index = 0;
+            index < typesToCheck.length;
+            index++
+        ) {
+            const selectedType = typesToCheck[index]
+
+            // Reopen the dropdown when checking another leave type.
+            if (index > 0) {
+                await this.leaveTypeDropdown.click()
+
+                await expect(this.leaveTypeOptions.first())
+                    .toBeVisible({
+                        timeout: 10000
+                    })
+            }
+
+            const escapedType = selectedType.replace(
+                /[.*+?^${}()|[\]\\]/g,
+                '\\$&'
+            )
+
+            const option = this.leaveTypeOptions.filter({
+                hasText: new RegExp(`^${escapedType}$`)
+            })
+
+            await expect(option).toHaveCount(1)
+            await expect(option).toBeVisible()
+
+            // Register the API listener before selecting the option.
+            const apiResult =
+                await this.waitForLeaveBalanceResponse(option)
+
+            if (apiResult.leaveTypeName !== selectedType) {
+                throw new Error(
+                    `Selected leave type "${selectedType}" but API returned "${apiResult.leaveTypeName}".`
+                )
+            }
+
+            await expect(this.leaveTypeDropdown)
+                .toHaveText(selectedType)
+
+            const uiBalance = await this.getLeaveBalance()
+
+            if (uiBalance !== apiResult.balance) {
+                throw new Error(
+                    `Leave balance mismatch for ${selectedType}. ` +
+                    `API: ${apiResult.balance}, UI: ${uiBalance}`
+                )
+            }
+
+            if (apiResult.balance >= minimumBalance) {
+                return {
+                    available: true,
+                    selectedType,
+                    leaveTypeId: apiResult.leaveTypeId,
+                    balance: apiResult.balance,
+                    allBalances: [{
+                        leaveType: selectedType,
+                        balance: apiResult.balance
+                    }]
+                }
+            }
+        }
 
         return {
-            selectedType: highestBalance.leaveType,
-            balance: finalBalance,
-            allBalances: leaveTypeBalances
+            available: false,
+            reason: preferredType
+                ? `Leave type "${preferredType}" does not have the required balance of ${minimumBalance} day(s).`
+                : `No eligible leave type has the required balance of ${minimumBalance} day(s).`
         }
     }
-
 
     // ==================================================
     // Date selection and duration
@@ -394,10 +585,24 @@ export class LeavePage {
     }
 
     async getDurationControl() {
-        await expect(this.durationLabel).toBeVisible()
-        await expect(this.fullDayDuration).toBeVisible()
+        // UI variant 1: Duration with Full Day.
+        if (await this.durationLabel.isVisible().catch(() => false)) {
+            await expect(this.durationDropdown).toBeVisible()
 
-        return this.fullDayDuration
+            await expect(this.durationDropdown)
+                .toHaveText('Full Day')
+
+            return this.durationDropdown
+        }
+
+        // UI variant 2: Partial Days dropdown.
+        await expect(this.partialDaysLabel).toBeVisible()
+        await expect(this.partialDaysDropdown).toBeVisible()
+
+        await expect(this.partialDaysDropdown)
+            .toHaveText('-- Select --')
+
+        return this.partialDaysDropdown
     }
 
     async enterComments(comment) {
@@ -428,19 +633,66 @@ export class LeavePage {
     // ==================================================
 
     async searchLeaveList(fromDate, toDate) {
-        await this.leaveListFromDate.fill(fromDate)
-        await this.leaveListToDate.fill(toDate)
+        await expect(this.leaveListHeading).toBeVisible({
+            timeout: 15000
+        })
+
+        await this.replaceDateValue(
+            this.leaveListFromDate,
+            fromDate
+        )
+
+        await this.replaceDateValue(
+            this.leaveListToDate,
+            toDate
+        )
+
+        await expect(this.leaveListFromDate).toHaveValue(fromDate)
+        await expect(this.leaveListToDate).toHaveValue(toDate)
 
         await this.searchButton.click()
 
-        // Wait for the Leave List search request to finish.
-        await expect(this.leaveListLoader).toBeVisible({
-            timeout: 10000
+        // Wait until the table is no longer loading.
+        await expect(this.leaveListLoader).toBeHidden({
+            timeout: 30000
         })
 
-        await expect(this.leaveListLoader).toBeHidden({
-            timeout: 15000
-        })
+        // Wait for a meaningful result state:
+        // either one or more records, or the empty-state message.
+        await expect.poll(
+            async () => {
+                const loaderVisible =
+                    await this.leaveListLoader
+                        .isVisible()
+                        .catch(() => false)
+
+                if (loaderVisible) {
+                    return 'loading'
+                }
+
+                const emptyVisible =
+                    await this.noLeaveListRecords
+                        .isVisible()
+                        .catch(() => false)
+
+                if (emptyVisible) {
+                    return 'empty'
+                }
+
+                const rowCount =
+                    await this.leaveListRows.count()
+
+                if (rowCount > 0) {
+                    return 'records'
+                }
+
+                return 'loading'
+            },
+            {
+                timeout: 30000,
+                intervals: [250, 500, 1000]
+            }
+        ).not.toBe('loading')
     }
 
     // ==================================================
@@ -449,12 +701,10 @@ export class LeavePage {
 
     async replaceDateValue(locator, date) {
         await expect(locator).toBeVisible()
-        await expect(locator).toBeEditable()
 
-        await locator.click()
-        await locator.press('Control+A')
-        await locator.press('Backspace')
-        await locator.pressSequentially(date)
+        await locator.clear()
+
+        await locator.fill(date)
 
         await expect(locator).toHaveValue(date)
     }

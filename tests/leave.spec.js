@@ -19,12 +19,22 @@ function formatOrangeHrmDate(date) {
     return `${year}-${day}-${month}`
 }
 
+// Convert OrangeHRM's yyyy-dd-mm display format into a local Date.
+function parseOrangeHrmDate(value) {
+    const [year, day, month] = value.split('-').map(Number)
+
+    return new Date(year, month - 1, day, 12, 0, 0, 0)
+}
+
 // Return the next Saturday, strictly after today.
 function getWeekendDate() {
     const date = new Date()
+
     date.setHours(12, 0, 0, 0)
 
-    const daysUntilSaturday = (6 - date.getDay() + 7) % 7 || 7
+    const daysUntilSaturday =
+        (6 - date.getDay() + 7) % 7 || 7
+
     date.setDate(date.getDate() + daysUntilSaturday)
 
     return formatOrangeHrmDate(date)
@@ -33,6 +43,7 @@ function getWeekendDate() {
 // Return a future weekday, excluding Saturday and Sunday.
 function getNextWorkingDate(daysAhead = 1) {
     const date = new Date()
+
     date.setHours(12, 0, 0, 0)
     date.setDate(date.getDate() + daysAhead)
 
@@ -46,6 +57,7 @@ function getNextWorkingDate(daysAhead = 1) {
 // Return the next weekday after the supplied date.
 function getFollowingWorkingDate(date) {
     const nextDate = new Date(date)
+
     nextDate.setDate(nextDate.getDate() + 1)
 
     while ([0, 6].includes(nextDate.getDay())) {
@@ -55,10 +67,8 @@ function getFollowingWorkingDate(date) {
     return nextDate
 }
 
-// Wait for the Leave List search to finish and count actual records.
-// OrangeHRM can display "No Records Found" inside a table row.
+// Count actual Leave List records.
 async function getLeaveListRecordCount(leavePage) {
-
     const actualRows = leavePage.leaveListRows.filter({
         hasNotText: 'No Records Found'
     })
@@ -67,28 +77,74 @@ async function getLeaveListRecordCount(leavePage) {
 }
 
 // Find a weekday that currently has no Leave List records.
-// This checks the application instead of assuming a future date is free.
 async function findUnoccupiedWorkingDate(
     leavePage,
     startDate,
     maxDays = 90
 ) {
-    const candidate = new Date(startDate)
-    candidate.setHours(12, 0, 0, 0)
+    const rangeStart = new Date(startDate)
+    rangeStart.setHours(12, 0, 0, 0)
 
-    for (let i = 0; i < maxDays; i++) {
+    const rangeEnd = new Date(rangeStart)
+    rangeEnd.setDate(rangeEnd.getDate() + maxDays - 1)
+
+    // Search the entire date range with one Leave List search.
+    await leavePage.searchLeaveList(
+        formatOrangeHrmDate(rangeStart),
+        formatOrangeHrmDate(rangeEnd)
+    )
+
+    const rows = leavePage.leaveListRows.filter({
+        hasNotText: 'No Records Found'
+    })
+
+    const occupiedRanges = []
+
+    // Read rows using Playwright locators rather than evaluateAll().
+    // This avoids relying on a browser-side DOM evaluation for every row.
+    const rowCount = await rows.count()
+
+    for (let index = 0; index < rowCount; index++) {
+        const row = rows.nth(index)
+        const cells = row.locator('.oxd-table-cell')
+
+        const cellCount = await cells.count()
+
+        if (cellCount < 2) {
+            continue
+        }
+
+        const dateText = (
+            await cells.nth(1).innerText()
+        ).trim()
+
+        const match = dateText.match(
+            /(\d{4}-\d{2}-\d{2})(?:\s+to\s+(\d{4}-\d{2}-\d{2}))?/
+        )
+
+        if (!match) {
+            continue
+        }
+
+        occupiedRanges.push({
+            start: parseOrangeHrmDate(match[1]),
+            end: parseOrangeHrmDate(match[2] || match[1])
+        })
+    }
+
+    // Find the first weekday outside all existing leave ranges.
+    const candidate = new Date(rangeStart)
+
+    for (let day = 0; day < maxDays; day++) {
         if (![0, 6].includes(candidate.getDay())) {
-            const formattedDate = formatOrangeHrmDate(candidate)
+            const candidateTime = candidate.getTime()
 
-            await leavePage.searchLeaveList(
-                formattedDate,
-                formattedDate
+            const isOccupied = occupiedRanges.some(range =>
+                candidateTime >= range.start.getTime() &&
+                candidateTime <= range.end.getTime()
             )
 
-            const recordCount =
-                await getLeaveListRecordCount(leavePage)
-
-            if (recordCount === 0) {
+            if (!isOccupied) {
                 return new Date(candidate)
             }
         }
@@ -101,48 +157,86 @@ async function findUnoccupiedWorkingDate(
     )
 }
 
-// Find a free date, then return to Apply Leave and select a leave type.
+// Select a leave type with sufficient balance and find a free date.
+//
+// Important sequence:
+// 1. Start on Apply Leave.
+// 2. Check entitlement.
+// 3. Select an eligible leave type.
+// 4. Navigate to Leave List and find a free date.
+// 5. Return to Apply Leave and select the same leave type again.
 async function prepareLeaveApplication(
     leavePage,
     minimumBalance = 1
 ) {
-    await leavePage.navigateToLeaveList()
-
-    const leaveDateObject = await findUnoccupiedWorkingDate(
-        leavePage,
-        getNextWorkingDate(1)
-    )
-
-    const leaveDate = formatOrangeHrmDate(leaveDateObject)
-
     await leavePage.navigateToApplyLeave()
 
-    const canApplyLeave = await leavePage.hasLeaveBalanceOptions()
+    const canApplyLeave =
+        await leavePage.hasLeaveBalanceOptions()
 
     if (!canApplyLeave) {
         return {
             available: false,
-            reason: 'No leave entitlement is available.'
+            reason:
+                'The Apply Leave page reports that no leave balance options are available.'
         }
     }
 
-    const { selectedType, balance } =
-        await leavePage.selectAvailableLeaveType()
+    const selection =
+        await leavePage.selectAvailableLeaveType(
+            minimumBalance
+        )
 
-    if (balance < minimumBalance) {
+    if (!selection.available) {
+        return {
+            available: false,
+            reason: selection.reason
+        }
+    }
+
+    const selectedType = selection.selectedType
+
+    // Only search Leave List after entitlement is confirmed.
+    await leavePage.navigateToLeaveList()
+
+    const leaveDateObject =
+        await findUnoccupiedWorkingDate(
+            leavePage,
+            getNextWorkingDate(1)
+        )
+
+    const leaveDate =
+        formatOrangeHrmDate(leaveDateObject)
+
+    // Return to Apply Leave and reselect the same leave type.
+    await leavePage.navigateToApplyLeave()
+
+    const finalSelection =
+        await leavePage.selectAvailableLeaveType(
+            minimumBalance,
+            selectedType
+        )
+
+    if (!finalSelection.available) {
         return {
             available: false,
             reason:
-                `The selected leave type ${selectedType} has ` +
-                `${balance} Day(s) available. At least ` +
-                `${minimumBalance} day(s) are required.`
+                `The leave type "${selectedType}" was selected initially, but could not be selected again after returning from Leave List. ${finalSelection.reason}`
+        }
+    }
+
+    if (finalSelection.selectedType !== selectedType) {
+        return {
+            available: false,
+            reason:
+                `Expected leave type "${selectedType}" but selected "${finalSelection.selectedType}" after returning from Leave List.`
         }
     }
 
     return {
         available: true,
         selectedType,
-        balance,
+        balance: finalSelection.balance,
         leaveDate
     }
 }
@@ -151,27 +245,175 @@ async function prepareLeaveApplication(
 async function submitOneDayLeave(
     leavePage,
     leaveDate,
-    comment
+    comment,
+    selectedType,
+    expectSubmission = true,
+    allowNoWorkingDaysRejection = false
 ) {
-    await leavePage.enterFromDate(leaveDate)
+    // Verify the intended leave type is selected.
+    const currentType = (
+        await leavePage.leaveTypeDropdown.innerText()
+    ).trim()
 
-    await expect(leavePage.fromDate)
-        .toHaveValue(leaveDate)
+    if (currentType !== selectedType) {
+        const selection =
+            await leavePage.selectAvailableLeaveType(
+                1,
+                selectedType
+            )
+
+        if (!selection.available) {
+            throw new Error(
+                `Unable to select "${selectedType}" before submission. ${selection.reason}`
+            )
+        }
+    }
+
+    await expect(leavePage.leaveTypeDropdown)
+        .toHaveText(selectedType)
+
+    const balance = await leavePage.getLeaveBalance()
+
+    expect(
+        balance,
+        `Insufficient balance for "${selectedType}".`
+    ).toBeGreaterThanOrEqual(1)
+
+    // Populate and verify the request.
+    await leavePage.enterFromDate(leaveDate)
+    await expect(leavePage.fromDate).toHaveValue(leaveDate)
 
     await leavePage.enterToDate(leaveDate)
-
-    await expect(leavePage.toDate)
-        .toHaveValue(leaveDate)
+    await expect(leavePage.toDate).toHaveValue(leaveDate)
 
     const durationControl =
         await leavePage.getDurationControl()
 
-    await expect(durationControl)
-        .toHaveText('Full Day')
+    await expect(durationControl).toBeVisible()
 
     await leavePage.enterComments(comment)
 
+    // TC04.6 overlapping request:
+    // Do not wait for a POST because UI validation is expected.
+    if (!expectSubmission) {
+        await leavePage.submitLeave()
+        return false
+    }
+
+    // Register the response listener before clicking Apply.
+    const submissionResponsePromise =
+        leavePage.page.waitForResponse(
+            response => {
+                const url = new URL(response.url())
+
+                return (
+                    response.request().method() === 'POST' &&
+                    url.pathname.includes(
+                        '/api/v2/leave/leave-requests'
+                    )
+                )
+            },
+            {
+                timeout: 30000
+            }
+        )
+
     await leavePage.submitLeave()
+
+    const submissionResponse =
+        await submissionResponsePromise
+
+    const submissionStatus = submissionResponse.status()
+    const responseBody = await submissionResponse.text()
+
+    console.log(
+        `[LEAVE SUBMISSION] HTTP ${submissionStatus}`,
+        responseBody
+    )
+
+    if (submissionStatus !== 200) {
+        if (
+            allowNoWorkingDaysRejection &&
+            submissionStatus === 400 &&
+            responseBody.includes('No Working Days Selected')
+        ) {
+            return false
+        }
+
+        throw new Error(
+            `Leave submission failed with HTTP ${submissionStatus}. ` +
+            `Leave Type: ${selectedType}; ` +
+            `Date: ${leaveDate}; ` +
+            `Response: ${responseBody}`
+        )
+    }
+
+    return true
+}
+
+// Retry only when OrangeHRM explicitly rejects a date because
+// it contains no working days.
+async function submitFirstValidOneDayLeave(
+    leavePage,
+    startDate,
+    comment,
+    selectedType,
+    maxAttempts = 30
+) {
+    let candidate = parseOrangeHrmDate(startDate)
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const leaveDate = formatOrangeHrmDate(candidate)
+
+        const submitted = await submitOneDayLeave(
+            leavePage,
+            leaveDate,
+            comment,
+            selectedType,
+            true,
+            true
+        )
+
+        if (submitted) {
+            return leaveDate
+        }
+
+        // The application rejected this date as a non-working day.
+        candidate.setDate(candidate.getDate() + 1)
+
+        await leavePage.navigateToLeaveList()
+
+        candidate = await findUnoccupiedWorkingDate(
+            leavePage,
+            candidate,
+            maxAttempts - attempt
+        )
+
+        await leavePage.navigateToApplyLeave()
+
+        // Re-select the original leave type for the retry.
+        const selection =
+            await leavePage.selectAvailableLeaveType(
+                1,
+                selectedType
+            )
+
+        if (!selection.available) {
+            throw new Error(
+                `Unable to retry with the original leave type "${selectedType}". ${selection.reason}`
+            )
+        }
+
+        if (selection.selectedType !== selectedType) {
+            throw new Error(
+                `Expected leave type "${selectedType}" but selected "${selection.selectedType}".`
+            )
+        }
+    }
+
+    throw new Error(
+        `Unable to find an eligible leave date within ${maxAttempts} submission attempts.`
+    )
 }
 
 // Search Leave List and verify one persisted request by its unique comment.
@@ -183,21 +425,36 @@ async function verifyPersistedLeave(
 ) {
     await leavePage.navigateToLeaveList()
 
-    await leavePage.searchLeaveList(leaveDate, leaveDate)
+    await leavePage.searchLeaveList(
+        leaveDate,
+        leaveDate
+    )
 
-    const submittedRecord = leavePage.leaveListRows.filter({
-        hasText: comment
-    })
+    const submittedRecord =
+        leavePage.leaveListRows.filter({
+            hasText: comment
+        })
 
     await expect(submittedRecord).toHaveCount(1, {
         timeout: 15000
     })
 
-    await expect(submittedRecord).toContainText(selectedType)
-    await expect(submittedRecord).toContainText(leaveDate)
-    await expect(submittedRecord).toContainText('1.00')
-    await expect(submittedRecord).toContainText('Pending Approval')
+    await expect(submittedRecord)
+        .toContainText(selectedType)
+
+    await expect(submittedRecord)
+        .toContainText(leaveDate)
+
+    await expect(submittedRecord)
+        .toContainText('1.00')
+
+    await expect(submittedRecord)
+        .toContainText('Pending Approval')
 }
+
+// ==================================================
+// TC04 - Leave Module
+// ==================================================
 
 test.describe('TC04 - Leave Module', () => {
 
@@ -217,12 +474,15 @@ test.describe('TC04 - Leave Module', () => {
             timeout: 30000
         })
 
-        // Existing login validation remains unchanged.
-        await loginPage.login('Admin', 'admin123')
+        await loginPage.login(
+            'Admin',
+            'admin123'
+        )
 
-        await expect(page).toHaveURL(/dashboard/, {
-            timeout: 30000
-        })
+        await expect(page).toHaveURL(
+            /dashboard/,
+            { timeout: 30000 }
+        )
 
         await leavePage.navigateToLeave()
         await leavePage.navigateToApplyLeave()
@@ -239,27 +499,30 @@ test.describe('TC04 - Leave Module', () => {
                 await leavePage.hasLeaveBalanceOptions()
 
             if (!canApplyLeave) {
-                await expect(leavePage.noLeaveBalanceMessage)
-                    .toBeVisible()
+                await expect(
+                    leavePage.noLeaveBalanceMessage
+                ).toBeVisible()
 
                 reportNotRun(
                     testInfo,
-                    'No leave entitlement is available. The no-balance message was verified; dropdown and balance checks do not apply.'
+                    'No leave entitlement is available. The no-balance message was verified.'
                 )
 
                 return
             }
 
-            await expect(leavePage.leaveTypeDropdown)
-                .toHaveText('-- Select --')
+            await expect(
+                leavePage.leaveTypeDropdown
+            ).toHaveText('-- Select --')
 
-            await expect(leavePage.leaveBalance)
-                .toBeVisible()
+            await expect(
+                leavePage.leaveBalance
+            ).toBeVisible()
         }
     )
 
     // --------------------------------------------------
-    // TC04.2 - Leave type selection and available balance
+    // TC04.2 - Leave type selection and balance
     // --------------------------------------------------
 
     test(
@@ -271,26 +534,33 @@ test.describe('TC04 - Leave Module', () => {
             if (!canApplyLeave) {
                 reportNotRun(
                     testInfo,
-                    'The employee has no leave balance. Leave type selection and balance validation could not be performed.'
+                    'The Apply Leave page reports no eligible leave balance options.'
                 )
 
                 return
             }
 
-            const { balance } =
-                await leavePage.selectAvailableLeaveType()
+            const selection =
+                await leavePage.selectAvailableLeaveType(3)
 
-            if (balance < 3) {
+            if (!selection.available) {
                 reportNotRun(
                     testInfo,
-                    `The selected leave type has only ${balance} Day(s) available. Further validation requires at least 3 days.`
+                    selection.reason
                 )
 
                 return
             }
 
-            await expect(leavePage.leaveBalance)
-                .toBeVisible()
+            expect(selection.balance).toBeGreaterThanOrEqual(3)
+
+            await expect(
+                leavePage.leaveTypeDropdown
+            ).toHaveText(selection.selectedType)
+
+            await expect(
+                leavePage.leaveBalance
+            ).toBeVisible()
         }
     )
 
@@ -301,31 +571,34 @@ test.describe('TC04 - Leave Module', () => {
     test(
         'TC04.3 - Verify date selection and Duration behaviour',
         async ({ }, testInfo) => {
+
             const canApplyLeave =
                 await leavePage.hasLeaveBalanceOptions()
 
             if (!canApplyLeave) {
                 reportNotRun(
                     testInfo,
-                    'The employee has no leave balance. Date and duration validation could not be performed.'
+                    'The Apply Leave page reports no eligible leave balance options.'
                 )
 
                 return
             }
 
-            const { balance } =
-                await leavePage.selectAvailableLeaveType()
+            const selection =
+                await leavePage.selectAvailableLeaveType(3)
 
-            if (balance < 3) {
+            if (!selection.available) {
                 reportNotRun(
                     testInfo,
-                    `The selected leave type has only ${balance} Day(s) available. Date and duration validation requires at least 3 days.`
+                    selection.reason
                 )
 
                 return
             }
 
-            const fromDateObject = getNextWorkingDate(7)
+            const fromDateObject =
+                getNextWorkingDate(7)
+
             const toDateObject =
                 getFollowingWorkingDate(fromDateObject)
 
@@ -348,8 +621,7 @@ test.describe('TC04 - Leave Module', () => {
             const durationControl =
                 await leavePage.getDurationControl()
 
-            await expect(durationControl)
-                .toHaveText('Full Day')
+            await expect(durationControl).toBeVisible()
         }
     )
 
@@ -360,31 +632,33 @@ test.describe('TC04 - Leave Module', () => {
     test(
         'TC04.3.1 - Verify validation when To Date is earlier than From Date',
         async ({ }, testInfo) => {
+
             const canApplyLeave =
                 await leavePage.hasLeaveBalanceOptions()
 
             if (!canApplyLeave) {
                 reportNotRun(
                     testInfo,
-                    'The employee has no leave balance. Invalid date validation could not be performed.'
+                    'The Apply Leave page reports no eligible leave balance options.'
                 )
 
                 return
             }
 
-            const { balance } =
-                await leavePage.selectAvailableLeaveType()
+            const selection =
+                await leavePage.selectAvailableLeaveType(3)
 
-            if (balance < 3) {
+            if (!selection.available) {
                 reportNotRun(
                     testInfo,
-                    `The selected leave type has only ${balance} Day(s) available. Invalid date validation requires at least 3 days.`
+                    selection.reason
                 )
 
                 return
             }
 
-            const fromDateObject = getNextWorkingDate(14)
+            const fromDateObject =
+                getNextWorkingDate(14)
 
             const earlierDateObject =
                 new Date(fromDateObject)
@@ -411,7 +685,9 @@ test.describe('TC04 - Leave Module', () => {
                 .toBeVisible()
 
             await expect(validationMessage)
-                .toHaveText('To date should be after from date')
+                .toHaveText(
+                    'To date should be after from date'
+                )
         }
     )
 
@@ -422,31 +698,33 @@ test.describe('TC04 - Leave Module', () => {
     test(
         'TC04.4 - Verify that leave cannot be applied on a weekend',
         async ({ }, testInfo) => {
+
             const canApplyLeave =
                 await leavePage.hasLeaveBalanceOptions()
 
             if (!canApplyLeave) {
                 reportNotRun(
                     testInfo,
-                    'The employee has no leave balance. Weekend restriction validation could not be performed.'
+                    'The Apply Leave page reports no eligible leave balance options.'
                 )
 
                 return
             }
 
-            const { balance } =
-                await leavePage.selectAvailableLeaveType()
+            const selection =
+                await leavePage.selectAvailableLeaveType(3)
 
-            if (balance < 3) {
+            if (!selection.available) {
                 reportNotRun(
                     testInfo,
-                    `The selected leave type has only ${balance} Day(s) available. Weekend restriction validation requires at least 3 days.`
+                    selection.reason
                 )
 
                 return
             }
 
-            const weekendDate = getWeekendDate()
+            const weekendDate =
+                getWeekendDate()
 
             const comment =
                 `TC04.4 weekend restriction ${Date.now()}`
@@ -464,8 +742,7 @@ test.describe('TC04 - Leave Module', () => {
             const durationControl =
                 await leavePage.getDurationControl()
 
-            await expect(durationControl)
-                .toHaveText('Full Day')
+            await expect(durationControl).toBeVisible()
 
             await leavePage.enterComments(comment)
             await leavePage.submitLeave()
@@ -478,9 +755,10 @@ test.describe('TC04 - Leave Module', () => {
                 weekendDate
             )
 
-            const weekendRecord = leavePage.leaveListRows.filter({
-                hasText: comment
-            })
+            const weekendRecord =
+                leavePage.leaveListRows.filter({
+                    hasText: comment
+                })
 
             await expect(weekendRecord).toHaveCount(0)
         }
@@ -494,27 +772,39 @@ test.describe('TC04 - Leave Module', () => {
         'TC04.5 - Verify successful leave application in Leave List',
         async ({ }, testInfo) => {
             const application =
-                await prepareLeaveApplication(leavePage, 1)
+                await prepareLeaveApplication(
+                    leavePage,
+                    1
+                )
 
             if (!application.available) {
-                reportNotRun(testInfo, application.reason)
+                reportNotRun(
+                    testInfo,
+                    application.reason
+                )
+
                 return
             }
 
             const {
                 selectedType,
-                leaveDate
+                leaveDate: initialLeaveDate
             } = application
 
             const comment =
                 `TC04.5 automated leave request ${Date.now()}`
 
-            await submitOneDayLeave(
-                leavePage,
-                leaveDate,
-                comment
-            )
+            // Try the candidate date and retry only if OrangeHRM
+            // explicitly rejects it as a non-working day.
+            const leaveDate =
+                await submitFirstValidOneDayLeave(
+                    leavePage,
+                    initialLeaveDate,
+                    comment,
+                    selectedType
+                )
 
+            // Verify that the successful request was persisted.
             await verifyPersistedLeave(
                 leavePage,
                 leaveDate,
@@ -530,33 +820,40 @@ test.describe('TC04 - Leave Module', () => {
 
     test(
         'TC04.6 - Verify overlapping leave request validation',
-        async ({ }, testInfo) => {
-            // This test creates its own first request.
-            // It does not depend on TC04.5 or existing test data.
+        async ({ page }, testInfo) => {
+
+            // Create the first leave request independently.
             const application =
-                await prepareLeaveApplication(leavePage, 2)
+                await prepareLeaveApplication(
+                    leavePage,
+                    2
+                )
 
             if (!application.available) {
-                reportNotRun(testInfo, application.reason)
+                reportNotRun(
+                    testInfo,
+                    application.reason
+                )
+
                 return
             }
 
-            const {
-                selectedType,
-                leaveDate
-            } = application
+            const selectedType = application.selectedType
 
             const firstComment =
                 `TC04.6 first leave request ${Date.now()}`
 
-            // Submit the first request.
-            await submitOneDayLeave(
-                leavePage,
-                leaveDate,
-                firstComment
-            )
+            // Submit the first request. If the candidate is a configured
+            // holiday, try the next unoccupied weekday.
+            const leaveDate =
+                await submitFirstValidOneDayLeave(
+                    leavePage,
+                    application.leaveDate,
+                    firstComment,
+                    selectedType
+                )
 
-            // Confirm that the first request was persisted.
+            // Verify that the first request was persisted.
             await verifyPersistedLeave(
                 leavePage,
                 leaveDate,
@@ -564,7 +861,7 @@ test.describe('TC04 - Leave Module', () => {
                 selectedType
             )
 
-            // Return to Apply Leave for the second request.
+            // Return to Apply Leave for the overlapping request.
             await leavePage.navigateToApplyLeave()
 
             const canApplyLeave =
@@ -573,23 +870,32 @@ test.describe('TC04 - Leave Module', () => {
             if (!canApplyLeave) {
                 reportNotRun(
                     testInfo,
-                    'The first request was persisted, but no leave entitlement remained available for the second request.'
+                    'The first request was persisted, but the Apply Leave page no longer provides leave options.'
                 )
 
                 return
             }
 
-            // Select the same leave type for the overlapping request.
+            // Select the same leave type for the second request.
             const secondSelection =
-                await leavePage.selectAvailableLeaveType()
+                await leavePage.selectAvailableLeaveType(
+                    1,
+                    selectedType
+                )
 
-            if (
-                secondSelection.selectedType !== selectedType ||
-                secondSelection.balance < 1
-            ) {
+            if (!secondSelection.available) {
                 reportNotRun(
                     testInfo,
-                    'The original leave type is no longer available with sufficient balance for the second request.'
+                    'The first request was persisted, but the original leave type is no longer available for the second request.'
+                )
+
+                return
+            }
+
+            if (secondSelection.selectedType !== selectedType) {
+                reportNotRun(
+                    testInfo,
+                    'The originally selected leave type was not selected again for the overlapping request.'
                 )
 
                 return
@@ -598,18 +904,48 @@ test.describe('TC04 - Leave Module', () => {
             const secondComment =
                 `TC04.6 overlapping leave request ${Date.now()}`
 
-            // Use the exact same date as the first persisted request.
+            // Submit the second request for the same date.
+            // No POST response is expected when UI validation blocks it.
             await submitOneDayLeave(
                 leavePage,
                 leaveDate,
-                secondComment
+                secondComment,
+                selectedType,
+                false
             )
 
-            // Validate the actual overlap dialog, not a toast message.
+            // Verify the overlap validation heading.
             await expect(leavePage.overlapHeading)
                 .toBeVisible({
                     timeout: 15000
                 })
+
+            // Verify the original request details inside the overlap table.
+            const overlapTable = page.getByRole('table')
+
+            await expect(
+                overlapTable.getByText(firstComment, {
+                    exact: true
+                })
+            ).toBeVisible()
+
+            await expect(
+                overlapTable.getByText(leaveDate, {
+                    exact: true
+                })
+            ).toBeVisible()
+
+            await expect(
+                overlapTable.getByText(selectedType, {
+                    exact: true
+                })
+            ).toBeVisible()
+
+            await expect(
+                overlapTable.getByText('Pending Approval', {
+                    exact: true
+                })
+            ).toBeVisible()
         }
     )
 })

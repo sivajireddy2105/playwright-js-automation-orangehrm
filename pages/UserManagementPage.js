@@ -163,23 +163,32 @@ export class UserManagementPage {
         })
     }
 
+
     async SearchAndverifySystemUser(username, employeename) {
 
-        // Search using the unique username
+        // Ensure the System Users table is ready before starting a new search.
+        await expect(this.userTable).toBeVisible()
+        await expect(this.searchUsernameInput).toBeVisible()
+        await expect(this.searchButton).toBeEnabled()
+
+        // Search using the unique username created by this test.
         await this.searchUsernameInput.fill(username)
         await expect(this.searchUsernameInput).toHaveValue(username)
 
         await this.searchButton.click()
 
-        // Retrieving the matched user row
-        await expect(this.userRows).toHaveCount(1, { timeout: 30000 })
+        // Wait specifically for the newly created user's row.
+        // This avoids relying on the total row count while old table data may still be displayed.
+        const userRow = this.userRows.filter({
+            hasText: username
+        })
 
-        const userRow = this.userRows.first()
+        await expect(userRow).toHaveCount(1, {
+            timeout: 30000
+        })
 
-
-        // Verify the retrieved record
+        // Verify the retrieved record belongs to the expected employee and has the expected settings.
         await expect(userRow).toBeVisible()
-        await expect(userRow).toContainText(username)
         await expect(userRow).toContainText('Admin')
         await expect(userRow).toContainText(employeename)
         await expect(userRow).toContainText('Enabled')

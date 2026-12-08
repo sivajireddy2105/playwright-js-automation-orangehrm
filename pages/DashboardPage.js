@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test'
 export class DashboardPage {
 
     // This page object represents the authenticated dashboard, where the user can confirm access and log out.
@@ -37,6 +38,18 @@ export class DashboardPage {
     // Open the account menu and sign out from the authenticated session.
     async logout() {
         await this.userMenu.click()
-        await this.logoutLink.click()
+
+        await this.logoutLink.waitFor({
+            state: 'visible',
+            timeout: 10000
+        })
+
+        await this.logoutLink.click({
+            force: true
+        })
+
+        await expect(this.page).toHaveURL(/auth\/login/, {
+            timeout: 15000
+        })
     }
 }

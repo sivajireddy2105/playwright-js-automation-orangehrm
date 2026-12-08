@@ -20,6 +20,32 @@ export class LoginPage {
 
         await this.usernameInput.fill(username)
         await this.passwordInput.fill(password)
+
         await this.loginButton.click()
+
+        try {
+            await expect(this.page).toHaveURL(
+                /dashboard\/index/,
+                { timeout: 15000 }
+            )
+        } catch (error) {
+            const currentUrl = this.page.isClosed()
+                ? 'Page closed'
+                : this.page.url()
+
+            const loginError = this.page.isClosed()
+                ? 'Page closed'
+                : await this.invalidCredentialsError
+                    .allTextContents()
+                    .catch(() => [])
+
+            console.error('\n========== LOGIN FAILURE ==========')
+            console.error('Username:', username)
+            console.error('Current URL:', currentUrl)
+            console.error('Login error:', loginError)
+            console.error('====================================\n')
+
+            throw error
+        }
     }
 }

@@ -28,6 +28,28 @@ class PlaywrightEvidenceReporter {
   onTestEnd(test, result) {
     const error = result.error || (result.errors && result.errors[0]) || null;
 
+    // Capture annotations added both before and during test execution.
+    const annotations = (result.annotations || []).map((annotation) => ({
+      type: sanitizeDiagnosticText(annotation.type, 80),
+      description: sanitizeDiagnosticText(
+        annotation.description || '',
+        500
+      )
+    }));
+
+    // A test can have a Playwright "passed" status without completing
+    // its intended validation. Keep that distinction explicit.
+    const hasNotValidatedAnnotation = annotations.some(
+      (annotation) =>
+        annotation.description.startsWith('NOT VALIDATED:')
+    );
+
+    const validationState = hasNotValidatedAnnotation
+      ? 'not_validated'
+      : result.status === 'passed'
+        ? 'validated'
+        : result.status;
+
     // This artifact is local diagnostic evidence.
     // The analyzer applies a second, stricter allow-list before API transmission.
     this.tests.push({
@@ -44,13 +66,15 @@ class PlaywrightEvidenceReporter {
         60
       ),
       status: result.status,
+      validationState,
+      annotations,
       retry: result.retry,
       durationMs: result.duration,
       error: error
         ? {
-          message: sanitizeDiagnosticText(error.message, 5000),
-          stack: sanitizeDiagnosticText(error.stack, 5000)
-        }
+            message: sanitizeDiagnosticText(error.message, 5000),
+            stack: sanitizeDiagnosticText(error.stack, 5000)
+          }
         : null
     });
   }
@@ -69,7 +93,11 @@ class PlaywrightEvidenceReporter {
       tests: this.tests
     };
 
-    fs.writeFileSync(outputPath, JSON.stringify(payload, null, 2), 'utf8');
+    fs.writeFileSync(
+      outputPath,
+      JSON.stringify(payload, null, 2),
+      'utf8'
+    );
   }
 }
 

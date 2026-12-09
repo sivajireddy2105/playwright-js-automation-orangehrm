@@ -10,7 +10,8 @@
         "triage:accessibility": "node utils/triageAccessibilityFindings.js",
         "test:ai-analysis": "node scripts/analyze-playwright-results.js",
         "test:ai-security": "node --test tests/ai-sanitization.test.js",
-        "history:accessibility": "node utils/accessibilityFindingHistory.js"
+        "history:accessibility": "node utils/accessibilityFindingHistory.js",
+        "summary:accessibility": "node utils/generateAccessibilitySummary.js"
     },
     "keywords": [],
     "type": "commonjs",

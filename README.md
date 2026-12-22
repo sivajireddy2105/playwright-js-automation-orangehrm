@@ -2,7 +2,7 @@
 
 **End-to-end test automation using JavaScript, Playwright, Page Object Model, Accessibility Testing and AI-assisted test analysis.**
 
-[![Playwright](https://img.shields.io/badge/Playwright-1.62.1-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/) [![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript) [![axe-core](https://img.shields.io/badge/Accessibility-axe--core-6B46C1)](https://github.com/dequelabs/axe-core) [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions)
+[![Playwright](https://img.shields.io/badge/Playwright-1.62.1-2EAD33?logo=playwright&logoColor=white)](https://playwright.dev/) [![JavaScript](https://img.shields.io/badge/JavaScript-ES6+-F7DF1E?logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript) [![axe-core](https://img.shields.io/badge/Accessibility-axe--core-6B46C1)](https://github.com/dequelabs/axe-core) [![CI](https://img.shields.io/badge/CI-GitHub_Actions-2088FF?logo=githubactions&logoColor=white)](https://github.com/features/actions) [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
 ---
 
@@ -27,7 +27,8 @@ An additional AI-assisted analysis layer processes sanitized test evidence to pr
 | AI-assisted analysis | Structured analysis of failed-test evidence |
 | Evidence security | Diagnostic sanitization and an explicit AI payload allow-list |
 | Reporting | Playwright HTML reports, Allure results and AI evidence |
-| CI/CD | GitHub Actions workflow for automated validation |
+| Local environment | Dockerized OrangeHRM and MySQL environment |
+| CI/CD | GitHub Actions with automatic, isolated OrangeHRM provisioning |
 
 ---
 
@@ -37,13 +38,16 @@ An additional AI-assisted analysis layer processes sanitized test evidence to pr
 |---|---|
 | JavaScript | Test implementation |
 | Node.js | Runtime environment |
+| npm | Dependency management |
 | Playwright Test | Browser automation and assertions |
 | Playwright Page Object Model | Page-level abstraction |
 | axe-core / `@axe-core/playwright` | Accessibility scanning |
 | Allure | Test result reporting |
 | GitHub Actions | CI/CD execution |
-| Docker Compose | Local OrangeHRM environment |
+| Docker | Containerized application environment |
+| Docker Compose | Application and database orchestration |
 | MySQL 8.4 | Application database |
+| PHP 8.5 / Apache | OrangeHRM application runtime |
 | OpenAI API | Optional AI-assisted failure analysis |
 
 ---
@@ -54,6 +58,16 @@ The framework follows a layered structure to separate test scenarios, page inter
 
 ```text
 OrangeHRM Playwright Framework
+│
+├── .github/
+│   └── workflows/
+│       └── playwright.yml
+│
+├── docker/
+│   └── orangehrm/
+│       ├── Dockerfile
+│       ├── compose.ci.yaml
+│       └── install-ci.php
 │
 ├── tests/
 │   ├── Functional test scenarios
@@ -83,6 +97,7 @@ OrangeHRM Playwright Framework
 │
 ├── playwright.config.js
 ├── package.json
+├── package-lock.json
 └── README.md
 ```
 
@@ -94,6 +109,8 @@ OrangeHRM Playwright Framework
 - **AI layer:** Collects diagnostic evidence, sanitizes it and optionally requests structured analysis.
 - **Reporters:** Produce execution evidence and reporting artifacts.
 - **Configuration:** Controls browser projects, environment variables, reporters and execution settings.
+- **Docker CI environment:** Builds and provisions an isolated OrangeHRM application and MySQL database for automated pipeline execution.
+- **GitHub Actions:** Coordinates environment provisioning, test execution, reporting, cleanup and artifact uploads.
 
 The framework keeps test logic separate from page interactions and supporting services, making individual components easier to maintain.
 
@@ -120,6 +137,7 @@ The current test suite covers the following functional areas.
 The Leave module also includes API-level validation.
 
 **API helper tests**
+
 - Validates pagination across multiple API response pages.
 - Checks the expected page size and pagination offsets.
 - Validates date-range query parameters.
@@ -127,6 +145,7 @@ The Leave module also includes API-level validation.
 - Verifies the conversion of leave records into occupied date ranges.
 
 **API integration test**
+
 - Authenticates against the local OrangeHRM application.
 - Retrieves occupied leave date ranges through the application API.
 - Validates the returned data structure, ISO date format and chronological ordering.
@@ -147,7 +166,7 @@ The current automated scans cover five application pages:
 4. System Users
 5. Add User
 
-The accessibility suite executes these scans across Chromium, Firefox and WebKit.
+The accessibility suite executes these scans across Chromium, Firefox and WebKit, resulting in 15 browser-page scan combinations.
 
 ### Accessibility Reporting Workflow
 
@@ -289,7 +308,7 @@ The framework uses multiple reporting mechanisms.
 
 Generated output locations can be overridden through the reporter environment variables.
 
-The CI workflow also uploads the relevant reports and evidence as GitHub Actions artifacts.
+The CI workflow uploads the relevant reports and evidence as GitHub Actions artifacts.
 
 ---
 
@@ -299,7 +318,7 @@ The CI workflow also uploads the relevant reports and evidence as GitHub Actions
 
 Install the following before running the framework:
 
-- Node.js
+- Node.js (LTS recommended)
 - npm
 - Git
 - Visual Studio Code or another code editor
@@ -514,6 +533,214 @@ docker compose up -d
 
 ---
 
+## Isolated Docker Environment – CI
+
+The GitHub Actions workflow provisions a fresh OrangeHRM environment for each CI execution.
+
+Instead of depending on an externally hosted application, the workflow builds and starts the application and database containers directly on the GitHub-hosted runner.
+
+### CI Environment Architecture
+
+```text
+GitHub Actions Runner
+          |
+          v
+Build OrangeHRM Docker Image
+          |
+          v
+Start Docker Compose Services
+          |
+          +----------------------+
+          |                      |
+          v                      v
+    OrangeHRM App             MySQL 8.4
+          |                      |
+          +----------+-----------+
+                     |
+                     v
+          Automated Installation
+                     |
+                     v
+          Database and HTTP Checks
+                     |
+                     v
+             Playwright Tests
+                     |
+                     v
+           Reports and Analysis
+                     |
+                     v
+          Stop and Remove Containers
+```
+
+### CI Docker Components
+
+The CI-specific Docker configuration is maintained inside the automation repository.
+
+| File | Responsibility |
+|---|---|
+| `docker/orangehrm/Dockerfile` | Builds the OrangeHRM application image |
+| `docker/orangehrm/compose.ci.yaml` | Defines the isolated application and MySQL services |
+| `docker/orangehrm/install-ci.php` | Generates installer configuration and performs unattended installation |
+| `.github/workflows/playwright.yml` | Orchestrates environment provisioning, test execution, cleanup and reporting |
+
+### Automated Environment Provisioning
+
+The workflow performs the following operations:
+
+1. Checks out the automation repository.
+2. Installs the configured Node.js LTS runtime and npm dependencies.
+3. Installs Playwright browsers and operating-system dependencies.
+4. Generates temporary database and administrator credentials.
+5. Builds the OrangeHRM Docker image.
+6. Starts the OrangeHRM application and MySQL containers.
+7. Performs an unattended OrangeHRM installation.
+8. Verifies the expected database table count.
+9. Checks that the OrangeHRM login endpoint responds successfully.
+10. Runs the functional and accessibility test stages.
+
+The current provisioning process verifies the expected 171 database tables before allowing browser tests to proceed.
+
+### Temporary Credentials and Data Isolation
+
+The CI workflow generates temporary credentials during execution.
+
+- Database root and application passwords are generated at runtime.
+- A temporary administrator account named `ci_admin` is created.
+- The application base URL points to the runner's local address.
+- Sensitive generated values are masked in GitHub Actions logs.
+- The isolated database and application environment are not intended to persist between workflow executions.
+
+The CI application is accessible to the test runner through:
+
+```text
+http://127.0.0.1:8080
+```
+
+This address is local to the GitHub Actions runner. It is not a public application URL.
+
+### Cleanup and Cost Considerations
+
+The CI environment is temporary.
+
+After execution, the workflow stops the isolated Docker Compose project and removes its containers and volumes.
+
+This approach:
+
+- Avoids the need for a separate, continuously hosted OrangeHRM server.
+- Avoids maintaining a continuously running OrangeHRM server.
+- Avoids a persistent external MySQL database.
+- Keeps CI application data isolated from the local development environment.
+- Uses GitHub-hosted runner resources only during workflow execution.
+
+No public OrangeHRM URL, external hosting subscription or GitHub Secrets for the generated CI application credentials and base URL are required by the current workflow.
+
+---
+
+## Continuous Integration – GitHub Actions
+
+The project includes a GitHub Actions workflow for automated execution on pushes and pull requests targeting the configured `main` and `master` branches.
+
+The workflow can also be started manually using `workflow_dispatch`.
+
+### CI Workflow
+
+```text
+GitHub Push / Pull Request / Manual Trigger
+                    |
+                    v
+       Install Dependencies and Browsers
+                    |
+                    v
+       Provision Isolated OrangeHRM
+                    |
+                    v
+          Verify Database and App
+                    |
+                    v
+             AI Security Tests
+                    |
+                    v
+          Functional Playwright Tests
+                    |
+                    v
+           Accessibility Test Suite
+                    |
+                    v
+            Accessibility Triage
+                    |
+                    v
+            Baseline Validation
+                    |
+                    v
+       Finding History and Summary
+                    |
+                    v
+          AI Evidence Analysis
+                    |
+                    v
+          Allure Agent Inspection
+                    |
+                    v
+          Stop Docker Environment
+                    |
+                    v
+          Upload Execution Artifacts
+                    |
+                    v
+              Final CI Result
+```
+
+### CI Execution Details
+
+- Uses an Ubuntu GitHub-hosted runner.
+- Installs the configured Node.js LTS runtime and npm dependencies.
+- Installs Playwright browsers and required operating-system dependencies.
+- Builds and provisions an isolated OrangeHRM and MySQL environment using Docker Compose.
+- Installs OrangeHRM automatically without manual browser interaction.
+- Generates temporary database and administrator credentials.
+- Verifies database tables and the application login endpoint.
+- Executes AI evidence security tests.
+- Runs functional tests separately from accessibility scenarios.
+- Executes the accessibility suite independently.
+- Uses one worker for Playwright execution.
+- Keeps AI analysis disabled in CI.
+- Generates accessibility triage, baseline validation, finding history and summaries.
+- Runs AI analysis and Allure agent inspection as informational steps.
+- Stops and removes the temporary Docker environment.
+- Uploads test reports and supporting artifacts.
+
+### CI Quality Gates
+
+| Validation | CI treatment |
+|---|---|
+| OrangeHRM environment provisioning | Gating |
+| AI evidence security tests | Gating |
+| Functional Playwright tests | Gating |
+| Accessibility test execution | Informational |
+| Accessibility triage | Informational |
+| Accessibility baseline validation | Informational |
+| AI failure analysis | Informational |
+| Allure agent inspection | Informational |
+
+The CI workflow retains uploaded artifacts for 30 days.
+
+### CI Artifacts
+
+The workflow uploads the following artifacts when available:
+
+| Artifact | Contents |
+|---|---|
+| `playwright-report` | Functional and accessibility HTML reports |
+| `allure-results` | Allure execution results |
+| `allure-agent-report` | Allure agent inspection output |
+| `accessibility-reports` | Accessibility summaries, history and validation |
+| `ai-analysis` | AI evidence and analysis output |
+
+Reports can be downloaded from the corresponding GitHub Actions workflow run.
+
+---
+
 ## Backup and Recovery
 
 The local OrangeHRM environment maintains backups separately from the automation repository.
@@ -550,82 +777,6 @@ The actual restore procedure must account for the OrangeHRM version, database co
 
 ---
 
-## Continuous Integration – GitHub Actions
-
-The project includes a GitHub Actions workflow for automated execution on pushes and pull requests targeting the configured main and master branches.
-
-### CI Workflow
-
-```text
-GitHub Push / Pull Request
-          |
-          v
-Environment Preflight
-          |
-          v
-AI Security Tests
-          |
-          v
-Functional Playwright Tests
-          |
-          v
-Accessibility Test Suite
-          |
-          v
-Accessibility Triage
-          |
-          v
-Baseline Validation
-          |
-          v
-Accessibility Summary
-          |
-          v
-AI Evidence Analysis
-          |
-          v
-Allure Agent Inspection
-          |
-          v
-Upload Execution Artifacts
-          |
-          v
-Final CI Result
-```
-
-### CI Execution Details
-
-- Installs the configured Node.js LTS runtime and npm dependencies.
-- Installs Playwright browsers and required operating-system dependencies.
-- Checks the required OrangeHRM environment secrets.
-- Rejects the shared public OrangeHRM demo environment as the configured CI target.
-- Executes AI evidence security tests as a gating step.
-- Runs functional tests separately from accessibility scenarios.
-- Executes the accessibility suite independently.
-- Uses one worker for Playwright execution.
-- Keeps AI analysis disabled in CI.
-- Generates accessibility triage, baseline validation and summaries.
-- Runs AI analysis and Allure agent inspection as informational steps.
-- Uploads test reports and supporting artifacts.
-
-### CI Quality Gates
-
-| Validation | CI treatment |
-|---|---|
-| Environment preflight | Gating |
-| AI security tests | Gating |
-| Functional Playwright tests | Gating |
-| Accessibility triage | Informational |
-| Accessibility baseline validation | Informational |
-| AI analysis | Informational |
-| Allure agent inspection | Informational |
-
-The CI workflow retains uploaded artifacts for 30 days.
-
-Required application credentials and configuration should be supplied through GitHub Actions secrets rather than committed configuration files.
-
----
-
 ## Current Implementation and Future Scope
 
 The framework intentionally separates implemented functionality from planned enhancements.
@@ -645,6 +796,8 @@ The framework intentionally separates implemented functionality from planned enh
 - AI evidence security tests.
 - Playwright, Allure and GitHub Actions reporting integration.
 - Dockerized local OrangeHRM environment.
+- Automated OrangeHRM provisioning for CI.
+- Ephemeral Docker-based CI environment and cleanup.
 
 ### Future Enhancements
 
@@ -669,6 +822,7 @@ Any future repair capability should preserve deterministic Playwright execution,
 5. **Evidence minimization:** Only approved diagnostic fields are prepared for external AI analysis.
 6. **Non-destructive test data handling:** Test scenarios should clean up the data they create wherever applicable.
 7. **Environment separation:** The automation repository and local OrangeHRM Docker environment are maintained independently.
+8. **CI isolation:** Each workflow run provisions a temporary application environment and removes it after execution.
 
 ---
 

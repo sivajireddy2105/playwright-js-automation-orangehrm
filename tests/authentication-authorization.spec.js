@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 import { LoginPage } from '../pages/LoginPage'
+import { adminCredentials } from '../utils/testCredentials'
 
 test('TC06 - Verify unauthenticated user is redirected to login and returned to the originally requested protected page after authentication', async ({ page }) => {
 
@@ -20,7 +21,11 @@ test('TC06 - Verify unauthenticated user is redirected to login and returned to 
     await expect(page.getByRole('heading', { name: 'Login' })).toBeVisible()
 
     // authenticate using valid credentials
-    await loginPage.login('Admin', 'admin123')
+    await loginPage.login(
+        adminCredentials.username,
+        adminCredentials.password,
+        '/admin/jobCategory'
+    )
 
     // Assert: application returns to the originally requested protected page
     await expect(page).toHaveURL(/\/admin\/jobCategory/, { timeout: 30000 })

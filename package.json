@@ -4,8 +4,8 @@
     "description": "",
     "main": "index.js",
     "scripts": {
-        "test": "playwright test --workers=1",
-        "test:accessibility": "playwright test tests/accessibility.spec.js",
+        "test": "node utils/resetAccessibilitySummary.cjs && playwright test --workers=1",
+        "test:accessibility": "node utils/resetAccessibilitySummary.cjs && playwright test tests/accessibility.spec.js --workers=1",
         "validate:accessibility": "node utils/validateAccessibility.js",
         "triage:accessibility": "node utils/triageAccessibilityFindings.js",
         "test:ai-analysis": "node scripts/analyze-playwright-results.js",

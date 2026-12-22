@@ -75,12 +75,12 @@ export class LeavePage {
             })
 
         this.fromDate = this.fromDateGroup.getByPlaceholder(
-            'yyyy-dd-mm',
+            'yyyy-mm-dd',
             { exact: true }
         )
 
         this.toDate = this.toDateGroup.getByPlaceholder(
-            'yyyy-dd-mm',
+            'yyyy-mm-dd',
             { exact: true }
         )
 
@@ -146,13 +146,13 @@ export class LeavePage {
         )
 
         this.leaveListFromDate = this.leaveListFilter
-            .getByPlaceholder('yyyy-dd-mm', {
+            .getByPlaceholder('yyyy-mm-dd', {
                 exact: true
             })
             .nth(0)
 
         this.leaveListToDate = this.leaveListFilter
-            .getByPlaceholder('yyyy-dd-mm', {
+            .getByPlaceholder('yyyy-mm-dd', {
                 exact: true
             })
             .nth(1)
@@ -229,8 +229,6 @@ export class LeavePage {
             timeout: 15000
         })
 
-        // Wait for either a usable Leave Type dropdown or
-        // the explicit no-entitlement message.
         await this.waitForLeaveAvailabilityState()
     }
 
@@ -261,13 +259,11 @@ export class LeavePage {
     // Leave availability
     // ==================================================
 
-
     async waitForLeaveAvailabilityState() {
         await expect(this.applyLeaveHeading).toBeVisible({
             timeout: 30000
         })
 
-        // Wait until the page reaches one of its actual availability states.
         await expect.poll(
             async () => {
                 const noBalanceVisible =
@@ -288,7 +284,6 @@ export class LeavePage {
                     return 'loading'
                 }
 
-                // A visible dropdown is not necessarily interactive.
                 const loaderVisible =
                     await this.formLoader
                         .isVisible()
@@ -380,8 +375,6 @@ export class LeavePage {
         return Number.parseFloat(match[1])
     }
 
-    // Retrieve the balance API response for a selected leave type.
-
     async waitForLeaveBalanceResponse(selectionLocator) {
         const responsePromise = this.page.waitForResponse(
             response => {
@@ -430,8 +423,8 @@ export class LeavePage {
     }
 
     // Select an eligible leave type dynamically.
-    // Keep the dropdown open while collecting options.
-    // Reopen it only when checking another leave type.
+    // Insufficient balance is reported as a missing prerequisite.
+    // Unexpected dropdown/API/UI behaviour remains a test failure.
 
     async selectAvailableLeaveType(
         minimumBalance = 1,
@@ -441,13 +434,13 @@ export class LeavePage {
             timeout: 15000
         })
 
-        // Check entitlement before accessing the dropdown.
         const canApplyLeave =
             await this.hasLeaveBalanceOptions()
 
         if (!canApplyLeave) {
             return {
                 available: false,
+                prerequisiteMissing: true,
                 reason:
                     'The Apply Leave page reports no eligible leave balance options.'
             }
@@ -461,17 +454,9 @@ export class LeavePage {
 
         const firstOption = this.leaveTypeOptions.first()
 
-        try {
-            await expect(firstOption).toBeVisible({
-                timeout: 5000
-            })
-        } catch {
-            return {
-                available: false,
-                reason:
-                    'The Leave Type dropdown contained no selectable leave types.'
-            }
-        }
+        await expect(firstOption).toBeVisible({
+            timeout: 5000
+        })
 
         const availableTypes =
             (await this.leaveTypeOptions.allTextContents())
@@ -482,17 +467,19 @@ export class LeavePage {
                     option !== 'No Records Found'
                 )
 
+        if (availableTypes.length === 0) {
+            throw new Error(
+                'The Leave Type dropdown opened but contained no selectable leave types.'
+            )
+        }
+
         if (
             preferredType &&
             !availableTypes.includes(preferredType)
         ) {
-            await this.page.keyboard.press('Escape')
-
-            return {
-                available: false,
-                reason:
-                    `The requested leave type "${preferredType}" is not available.`
-            }
+            throw new Error(
+                `The requested leave type "${preferredType}" is no longer available.`
+            )
         }
 
         const typesToCheck = preferredType
@@ -506,7 +493,6 @@ export class LeavePage {
         ) {
             const selectedType = typesToCheck[index]
 
-            // Reopen the dropdown when checking another leave type.
             if (index > 0) {
                 await this.leaveTypeDropdown.click()
 
@@ -528,7 +514,6 @@ export class LeavePage {
             await expect(option).toHaveCount(1)
             await expect(option).toBeVisible()
 
-            // Register the API listener before selecting the option.
             const apiResult =
                 await this.waitForLeaveBalanceResponse(option)
 
@@ -553,6 +538,7 @@ export class LeavePage {
             if (apiResult.balance >= minimumBalance) {
                 return {
                     available: true,
+                    prerequisiteMissing: false,
                     selectedType,
                     leaveTypeId: apiResult.leaveTypeId,
                     balance: apiResult.balance,
@@ -566,8 +552,9 @@ export class LeavePage {
 
         return {
             available: false,
+            prerequisiteMissing: true,
             reason: preferredType
-                ? `Leave type "${preferredType}" does not have the required balance of ${minimumBalance} day(s).`
+                ? `Leave type "${preferredType}" has a balance below the required ${minimumBalance} day(s).`
                 : `No eligible leave type has the required balance of ${minimumBalance} day(s).`
         }
     }
@@ -585,7 +572,6 @@ export class LeavePage {
     }
 
     async getDurationControl() {
-        // UI variant 1: Duration with Full Day.
         if (await this.durationLabel.isVisible().catch(() => false)) {
             await expect(this.durationDropdown).toBeVisible()
 
@@ -595,7 +581,6 @@ export class LeavePage {
             return this.durationDropdown
         }
 
-        // UI variant 2: Partial Days dropdown.
         await expect(this.partialDaysLabel).toBeVisible()
         await expect(this.partialDaysDropdown).toBeVisible()
 
@@ -650,15 +635,37 @@ export class LeavePage {
         await expect(this.leaveListFromDate).toHaveValue(fromDate)
         await expect(this.leaveListToDate).toHaveValue(toDate)
 
+        const leaveListResponsePromise =
+            this.page.waitForResponse(
+                response => {
+                    const url = new URL(response.url())
+
+                    return (
+                        response.request().method() === 'GET' &&
+                        url.pathname ===
+                        '/web/index.php/api/v2/leave/employees/leave-requests'
+                    )
+                },
+                {
+                    timeout: 30000
+                }
+            )
+
         await this.searchButton.click()
 
-        // Wait until the table is no longer loading.
+        const leaveListResponse =
+            await leaveListResponsePromise
+
+        if (!leaveListResponse.ok()) {
+            throw new Error(
+                `Leave List API failed with HTTP ${leaveListResponse.status()}`
+            )
+        }
+
         await expect(this.leaveListLoader).toBeHidden({
             timeout: 30000
         })
 
-        // Wait for a meaningful result state:
-        // either one or more records, or the empty-state message.
         await expect.poll(
             async () => {
                 const loaderVisible =
@@ -693,6 +700,197 @@ export class LeavePage {
                 intervals: [250, 500, 1000]
             }
         ).not.toBe('loading')
+    }
+
+    // Retrieve all occupied leave date ranges through the API.
+    //
+    // Included statuses:
+    // 1 = Pending Approval
+    // 2 = Scheduled
+    // 3 = Taken
+    //
+    // Cancelled and Rejected requests are excluded.
+    // Pagination is controlled using meta.total, limit and offset.
+
+    async getOccupiedLeaveDateRanges(fromDate, toDate) {
+        const pageSize = 50
+        const occupiedDateRanges = []
+
+        const apiUrl = new URL(
+            '/web/index.php/api/v2/leave/employees/leave-requests',
+            this.page.url()
+        )
+
+        const requestContext = this.page.context().request
+
+        let offset = 0
+        let totalRecords = null
+        let retrievedRecords = 0
+
+        while (totalRecords === null || offset < totalRecords) {
+            const params = new URLSearchParams({
+                limit: String(pageSize),
+                offset: String(offset),
+                fromDate,
+                toDate,
+                includeEmployees: 'onlyCurrent'
+            })
+
+            for (const statusId of [1, 2, 3]) {
+                params.append('statuses[]', String(statusId))
+            }
+
+            apiUrl.search = params.toString()
+
+            const response = await requestContext.get(
+                apiUrl.toString(),
+                {
+                    headers: {
+                        accept: 'application/json'
+                    },
+                    timeout: 30000
+                }
+            )
+
+            if (!response.ok()) {
+                throw new Error(
+                    `Leave requests API failed at offset ${offset}. ` +
+                    `HTTP status: ${response.status()}`
+                )
+            }
+
+            const result = await response.json()
+
+            if (
+                !Array.isArray(result.data) ||
+                !Number.isInteger(result.meta?.total) ||
+                result.meta.total < 0
+            ) {
+                throw new Error(
+                    'Invalid Leave List API response: expected data array and meta.total.'
+                )
+            }
+
+            if (totalRecords === null) {
+                totalRecords = result.meta.total
+            } else if (result.meta.total !== totalRecords) {
+                throw new Error(
+                    `Leave List total changed during pagination. ` +
+                    `Expected ${totalRecords}, received ${result.meta.total}.`
+                )
+            }
+
+            if (result.data.length > pageSize) {
+                throw new Error(
+                    `Leave List API returned ${result.data.length} records ` +
+                    `for a page size of ${pageSize}.`
+                )
+            }
+
+            if (
+                result.data.length === 0 &&
+                offset < totalRecords
+            ) {
+                throw new Error(
+                    `Leave List pagination stopped unexpectedly at offset ${offset}. ` +
+                    `Expected ${totalRecords} records.`
+                )
+            }
+
+            for (const record of result.data) {
+                const relevantStatus = record.leaveBreakdown?.some(
+                    status => [1, 2, 3].includes(Number(status.id))
+                )
+
+                if (!relevantStatus) {
+                    continue
+                }
+
+                const startDate = record.dates?.fromDate
+                const endDate = record.dates?.toDate || startDate
+
+                const validDate = value => {
+                    if (
+                        typeof value !== 'string' ||
+                        !/^\d{4}-\d{2}-\d{2}$/.test(value)
+                    ) {
+                        return false
+                    }
+
+                    const [year, month, day] =
+                        value.split('-').map(Number)
+
+                    const date = new Date(
+                        Date.UTC(year, month - 1, day)
+                    )
+
+                    return (
+                        date.getUTCFullYear() === year &&
+                        date.getUTCMonth() === month - 1 &&
+                        date.getUTCDate() === day
+                    )
+                }
+
+                if (
+                    !validDate(startDate) ||
+                    !validDate(endDate) ||
+                    endDate < startDate
+                ) {
+                    throw new Error(
+                        `Leave request ${record.id} has an invalid date range: ` +
+                        `${startDate} to ${endDate}.`
+                    )
+                }
+
+                occupiedDateRanges.push({
+                    start: startDate,
+                    end: endDate
+                })
+            }
+
+            retrievedRecords += result.data.length
+            offset += result.data.length
+        }
+
+        if (retrievedRecords !== totalRecords) {
+            throw new Error(
+                `Leave List pagination incomplete. ` +
+                `Expected ${totalRecords} records but retrieved ${retrievedRecords}.`
+            )
+        }
+
+        return occupiedDateRanges
+    }
+
+    // Cancel one specific pending leave request using its unique comment.
+    async cancelLeaveRequest(comment) {
+        const targetRow = this.leaveListRows.filter({
+            hasText: comment
+        })
+
+        await expect(targetRow).toHaveCount(1, {
+            timeout: 15000
+        })
+
+        await expect(targetRow).toContainText(
+            'Pending Approval'
+        )
+
+        const actionsButton = targetRow.locator(
+            '.oxd-table-cell-actions button'
+        )
+
+        await expect(actionsButton).toBeVisible()
+        await actionsButton.click()
+
+        const cancelOption = targetRow.locator(
+            '.oxd-dropdown-menu'
+        ).getByText('Cancel Leave', {
+            exact: true
+        })
+
+        await expect(cancelOption).toBeVisible()
+        await cancelOption.click()
     }
 
     // ==================================================

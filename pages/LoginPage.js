@@ -1,51 +1,74 @@
-import { expect } from "@playwright/test"
+import { expect } from '@playwright/test'
 
 export class LoginPage {
 
-    // This page object represents the OrangeHRM login screen and centralizes all auth-related selectors.
     constructor(page) {
         this.page = page
 
-        // Login form selectors used for the sign-in flow.
-        this.usernameInput = page.getByRole('textbox', { name: 'Username' })
-        this.passwordInput = page.getByRole('textbox', { name: 'Password' })
-        this.loginButton = page.getByRole('button', { name: ' Login ' })
-        this.invalidCredentialsError = page.getByText('Invalid credentials', { exact: true })
+        this.usernameInput = page.getByRole('textbox', {
+            name: 'Username'
+        })
+
+        this.passwordInput = page.getByRole('textbox', {
+            name: 'Password'
+        })
+
+        this.loginButton = page.getByRole('button', {
+            name: ' Login '
+        })
+
+        this.authenticatedUserMenu = page.locator(
+            'i.oxd-userdropdown-icon'
+        )
+
+        this.invalidCredentialsError = page.getByText(
+            'Invalid credentials',
+            { exact: true }
+        )
     }
 
-    // Fill the username and password and submit the form to authenticate the user.
-    async login(username, password) {
+    // Submit credentials and wait for either authentication
+    // success or an invalid-credentials response.
+    async login(username, password, expectedPath = '/dashboard/index') {
 
         await expect(this.usernameInput).toBeVisible()
 
         await this.usernameInput.fill(username)
         await this.passwordInput.fill(password)
 
+        const loginOrigin = new URL(this.page.url()).origin
+
         await this.loginButton.click()
 
-        try {
-            await expect(this.page).toHaveURL(
-                /dashboard\/index/,
-                { timeout: 15000 }
-            )
-        } catch (error) {
-            const currentUrl = this.page.isClosed()
-                ? 'Page closed'
-                : this.page.url()
+        await expect.poll(
+            async () => {
 
-            const loginError = this.page.isClosed()
-                ? 'Page closed'
-                : await this.invalidCredentialsError
-                    .allTextContents()
-                    .catch(() => [])
+                const invalidCredentials =
+                    await this.invalidCredentialsError.isVisible()
 
-            console.error('\n========== LOGIN FAILURE ==========')
-            console.error('Username:', username)
-            console.error('Current URL:', currentUrl)
-            console.error('Login error:', loginError)
-            console.error('====================================\n')
+                if (invalidCredentials) {
+                    return 'invalid'
+                }
 
-            throw error
-        }
+                const currentUrl = new URL(this.page.url())
+
+                const authenticatedUserMenuVisible =
+                    await this.authenticatedUserMenu.isVisible()
+
+                if (
+                    currentUrl.origin === loginOrigin &&
+                    currentUrl.pathname.endsWith(expectedPath) &&
+                    authenticatedUserMenuVisible
+                ) {
+                    return 'authenticated'
+                }
+
+                return 'pending'
+            },
+            {
+                timeout: 20000,
+                intervals: [250, 500, 1000]
+            }
+        ).not.toBe('pending')
     }
 }

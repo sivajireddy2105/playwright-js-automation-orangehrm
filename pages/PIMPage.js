@@ -222,29 +222,13 @@ export class PIMPage {
 
         await this.saveButton.click()
 
-        const duplicateEmployeeId = await this.employeeIdError
-            .waitFor({
-                state: 'visible',
-                timeout: 5000
-            })
-            .then(() => true)
-            .catch(() => false)
-
-        if (duplicateEmployeeId) {
-            const uniqueEmployeeId = String(
-                Math.floor(100000 + Math.random() * 900000)
-            )
-
-            await this.employeeId.fill(uniqueEmployeeId)
-
-            await expect(this.employeeId).toHaveValue(uniqueEmployeeId)
-
-            await this.saveButton.click()
-        }
-
-        // Verify creation and capture useful diagnostics if it fails.
+        // Confirm successful creation.
         await this.waitForEmployeeCreation()
 
+        // Capture the generated Employee ID immediately.
+        const generatedEmployeeId = await this.getEmployeeId()
+
+        // Verify the saved employee details.
         await expect(this.firstName).toBeVisible({
             timeout: 30000
         })
@@ -253,13 +237,11 @@ export class PIMPage {
             timeout: 30000
         })
 
-        await expect(this.employeeId).toHaveValue(/\S+/, {
-            timeout: 30000
-        })
-
         await expect(this.firstName).toHaveValue(firstName)
         await expect(this.middleName).toHaveValue(middleName)
         await expect(this.lastName).toHaveValue(lastName)
+
+        return generatedEmployeeId
     }
 
 
@@ -395,11 +377,30 @@ export class PIMPage {
     // Return the employee row matching the supplied ID.
     getEmployeeRowById(employeeId) {
         return this.employeeRows.filter({
-            has: this.page.locator(
-                '.oxd-table-cell:nth-child(2)',
-                { hasText: employeeId }
-            )
+            has: this.page
+                .locator('.oxd-table-cell:nth-child(2)')
+                .getByText(String(employeeId), { exact: true })
         })
+    }
+
+    // Search for an employee and return the number of matching records.
+    async searchEmployeeCountById(employeeId) {
+        await expect(this.searchEmployeeId).toBeVisible({
+            timeout: 30000
+        })
+
+        await this.searchEmployeeId.fill(String(employeeId))
+
+        const responsePromise =
+            this.waitForEmployeeListResponse(employeeId)
+
+        await this.searchButton.click()
+
+        await responsePromise
+
+        const employeeRow = this.getEmployeeRowById(employeeId)
+
+        return await employeeRow.count()
     }
 
 
@@ -515,29 +516,13 @@ export class PIMPage {
     async saveNewEmployee() {
         await this.saveButton.click()
 
-        const duplicateEmployeeId = await this.employeeIdError
-            .waitFor({
-                state: 'visible',
-                timeout: 5000
-            })
-            .then(() => true)
-            .catch(() => false)
-
-        if (duplicateEmployeeId) {
-            const uniqueEmployeeId = String(
-                Math.floor(100000 + Math.random() * 900000)
-            )
-
-            await this.employeeId.fill(uniqueEmployeeId)
-
-            await expect(this.employeeId).toHaveValue(uniqueEmployeeId)
-
-            await this.saveButton.click()
-        }
-
-        // Verify creation and capture useful diagnostics if it fails.
+        // Confirm successful employee creation.
         await this.waitForEmployeeCreation()
 
+        // Capture the generated Employee ID immediately.
+        const generatedEmployeeId = await this.getEmployeeId()
+
+        // Verify the saved employee form.
         await expect(this.loadingSpinner).toBeHidden({
             timeout: 30000
         })
@@ -549,6 +534,8 @@ export class PIMPage {
         await expect(this.lastName).toBeVisible({
             timeout: 30000
         })
+
+        return generatedEmployeeId
     }
 
 

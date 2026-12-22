@@ -37,18 +37,29 @@ class PlaywrightEvidenceReporter {
       )
     }));
 
-    // A test can have a Playwright "passed" status without completing
-    // its intended validation. Keep that distinction explicit.
+    // Identify tests where only part of the intended scenario was validated.
+    const hasPartialValidationAnnotation = annotations.some(
+      (annotation) =>
+        annotation.description.startsWith('PARTIALLY VALIDATED:')
+    );
+
+    // Preserve compatibility with existing NOT VALIDATED annotations.
     const hasNotValidatedAnnotation = annotations.some(
       (annotation) =>
         annotation.description.startsWith('NOT VALIDATED:')
     );
 
-    const validationState = hasNotValidatedAnnotation
-      ? 'not_validated'
-      : result.status === 'passed'
-        ? 'validated'
-        : result.status;
+    // Distinguish complete, partial, skipped, and failed outcomes.
+    const validationState =
+      result.status !== 'passed'
+        ? result.status === 'skipped'
+          ? 'not_validated'
+          : result.status
+        : hasPartialValidationAnnotation
+          ? 'partially_validated'
+          : hasNotValidatedAnnotation
+            ? 'not_validated'
+            : 'validated';
 
     // This artifact is local diagnostic evidence.
     // The analyzer applies a second, stricter allow-list before API transmission.
@@ -72,9 +83,9 @@ class PlaywrightEvidenceReporter {
       durationMs: result.duration,
       error: error
         ? {
-            message: sanitizeDiagnosticText(error.message, 5000),
-            stack: sanitizeDiagnosticText(error.stack, 5000)
-          }
+          message: sanitizeDiagnosticText(error.message, 5000),
+          stack: sanitizeDiagnosticText(error.stack, 5000)
+        }
         : null
     });
   }

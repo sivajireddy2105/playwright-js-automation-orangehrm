@@ -1,6 +1,7 @@
 
 import fs from 'fs'
 import path from 'path'
+import resetAccessibilitySummaryFiles from './resetAccessibilitySummary.cjs'
 
 const summaryDirectory = 'reports/accessibility'
 
@@ -15,13 +16,7 @@ const findingsFile = path.join(
 )
 
 export function resetAccessibilitySummary() {
-    fs.mkdirSync(summaryDirectory, { recursive: true })
-
-    for (const file of [summaryFile, findingsFile]) {
-        if (fs.existsSync(file)) {
-            fs.unlinkSync(file)
-        }
-    }
+    resetAccessibilitySummaryFiles()
 }
 
 export function recordAccessibilitySummary(results, reportName) {

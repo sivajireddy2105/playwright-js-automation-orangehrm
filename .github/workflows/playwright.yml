@@ -25,6 +25,35 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps
 
+      - name: Validate Isolated OrangeHRM Environment
+        id: orangehrm-environment
+        continue-on-error: true
+        env:
+          ORANGEHRM_BASE_URL: ${{ secrets.ORANGEHRM_BASE_URL }}
+          ORANGEHRM_ADMIN_USERNAME: ${{ secrets.ORANGEHRM_ADMIN_USERNAME }}
+          ORANGEHRM_ADMIN_PASSWORD: ${{ secrets.ORANGEHRM_ADMIN_PASSWORD }}
+        run: |
+          if [ -z "$ORANGEHRM_BASE_URL" ] || \
+             [ -z "$ORANGEHRM_ADMIN_USERNAME" ] || \
+             [ -z "$ORANGEHRM_ADMIN_PASSWORD" ]; then
+            echo "Configure ORANGEHRM_BASE_URL, ORANGEHRM_ADMIN_USERNAME, and ORANGEHRM_ADMIN_PASSWORD secrets for an isolated test environment."
+            exit 1
+          fi
+
+          node -e '
+            const url = new URL(process.env.ORANGEHRM_BASE_URL);
+            const hostname = url.hostname.replace(/\.$/, "").toLowerCase();
+            if (hostname === "opensource-demo.orangehrmlive.com") {
+              console.error("The shared OrangeHRM demo cannot be used for CI tests.");
+              process.exit(1);
+            }
+          '
+
+      - name: Run AI Evidence Unit Tests
+        id: ai-security-tests
+        continue-on-error: true
+        run: npm run test:ai-security
+
       # Start with a clean Allure result directory for this CI run.
       - name: Prepare Allure Results
         run: |
@@ -33,8 +62,12 @@ jobs:
 
       - name: Run Functional Playwright Tests
         id: functional-tests
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' }}
         continue-on-error: true
         env:
+          ORANGEHRM_BASE_URL: ${{ secrets.ORANGEHRM_BASE_URL }}
+          ORANGEHRM_ADMIN_USERNAME: ${{ secrets.ORANGEHRM_ADMIN_USERNAME }}
+          ORANGEHRM_ADMIN_PASSWORD: ${{ secrets.ORANGEHRM_ADMIN_PASSWORD }}
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/functional
           ALLURE_RESULTS_DIR: allure-results
           AI_ENABLED: 'false'
@@ -42,9 +75,13 @@ jobs:
         run: npx playwright test --workers=1 --grep-invert "TC09|TC10|TC11|TC12|TC13"
 
       - name: Run Accessibility Scans
-        if: ${{ always() && !cancelled() }}
+        id: accessibility-tests
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' }}
         continue-on-error: true
         env:
+          ORANGEHRM_BASE_URL: ${{ secrets.ORANGEHRM_BASE_URL }}
+          ORANGEHRM_ADMIN_USERNAME: ${{ secrets.ORANGEHRM_ADMIN_USERNAME }}
+          ORANGEHRM_ADMIN_PASSWORD: ${{ secrets.ORANGEHRM_ADMIN_PASSWORD }}
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/accessibility
           ALLURE_RESULTS_DIR: allure-results
           AI_ENABLED: 'false'
@@ -150,10 +187,41 @@ jobs:
       - name: Finalize CI Result
         if: ${{ always() }}
         run: |
+          environment_outcome="${{ steps.orangehrm-environment.outcome }}"
+          functional_outcome="${{ steps.functional-tests.outcome }}"
+          accessibility_outcome="${{ steps.accessibility-tests.outcome }}"
+          preflight_failed=false
+
+          if [ "$environment_outcome" = "failure" ]; then
+            echo "OrangeHRM environment configuration is missing or invalid."
+            preflight_failed=true
+          elif [ "$environment_outcome" = "skipped" ]; then
+            echo "OrangeHRM environment preflight was skipped because an earlier CI setup step failed or the job was interrupted."
+            preflight_failed=true
+          elif [ "$environment_outcome" != "success" ]; then
+            echo "OrangeHRM environment preflight did not complete successfully (outcome: $environment_outcome)."
+            preflight_failed=true
+          fi
+
+          if [ "$environment_outcome" != "success" ] && \
+             { [ "$functional_outcome" = "skipped" ] || [ "$accessibility_outcome" = "skipped" ]; }; then
+            echo "Browser tests were skipped because OrangeHRM environment preflight did not succeed."
+            preflight_failed=true
+          fi
+
+          if [ "$preflight_failed" = "true" ]; then
+            exit 1
+          fi
+
+          if [ "${{ steps.ai-security-tests.outcome }}" != "success" ]; then
+            echo "AI evidence unit tests failed."
+            exit 1
+          fi
+
           if [ "${{ steps.functional-tests.outcome }}" != "success" ]; then
             echo "Functional Playwright tests failed."
             exit 1
           fi
 
-          echo "Functional Playwright tests passed."
+          echo "Functional Playwright and AI evidence unit tests passed."
           echo "Accessibility and AI analysis are informational."

@@ -894,16 +894,26 @@ export class LeavePage {
     // ==================================================
     // Common date handling
     // ==================================================
-
     async replaceDateValue(locator, date) {
         await expect(locator).toBeVisible()
 
-        await locator.click()
-        await locator.press('Control+A')
-        await locator.press('Backspace')
-        await locator.pressSequentially(date)
+        await locator.evaluate((element, value) => {
+            const nativeSetter = Object.getOwnPropertyDescriptor(
+                HTMLInputElement.prototype,
+                'value'
+            ).set
 
-        // Commit the date value.
+            nativeSetter.call(element, value)
+
+            element.dispatchEvent(
+                new Event('input', { bubbles: true })
+            )
+
+            element.dispatchEvent(
+                new Event('change', { bubbles: true })
+            )
+        }, date)
+
         await locator.press('Tab')
 
         await expect(locator).toHaveValue(date)

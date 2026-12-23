@@ -20,4 +20,3 @@
 # Local diagnostics and temporary test artifacts
 /temp/
 /tc046-webkit-debug.log
-/scripts/provision-ci-test-data.mjs

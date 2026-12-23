@@ -100,6 +100,12 @@ jobs:
 
           echo "OrangeHRM environment is ready."
 
+      - name: Provision OrangeHRM Functional Test Data
+        id: test-data-provisioning
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' }}
+        continue-on-error: true
+        run: node scripts/provision-ci-test-data.mjs
+
       - name: Run AI Evidence Unit Tests
         id: ai-security-tests
         continue-on-error: true
@@ -112,7 +118,7 @@ jobs:
 
       - name: Run Functional Playwright Tests
         id: functional-tests
-        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' && steps.test-data-provisioning.outcome == 'success' }}
         continue-on-error: true
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/functional
@@ -123,7 +129,7 @@ jobs:
 
       - name: Run Accessibility Scans
         id: accessibility-tests
-        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' }}
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' && steps.test-data-provisioning.outcome == 'success' }}
         continue-on-error: true
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/accessibility
@@ -237,28 +243,29 @@ jobs:
         if: ${{ always() }}
         run: |
           environment_outcome="${{ steps.orangehrm-environment.outcome }}"
+          data_outcome="${{ steps.test-data-provisioning.outcome }}"
           functional_outcome="${{ steps.functional-tests.outcome }}"
           accessibility_outcome="${{ steps.accessibility-tests.outcome }}"
           preflight_failed=false
 
-          if [ "$environment_outcome" = "failure" ]; then
-            echo "OrangeHRM environment provisioning failed."
-            preflight_failed=true
-          elif [ "$environment_outcome" = "skipped" ]; then
-            echo "OrangeHRM environment provisioning was skipped because an earlier CI setup step failed or the job was interrupted."
-            preflight_failed=true
-          elif [ "$environment_outcome" != "success" ]; then
-            echo "OrangeHRM environment provisioning did not complete successfully (outcome: $environment_outcome)."
+          if [ "$environment_outcome" != "success" ]; then
+            echo "OrangeHRM environment setup did not succeed: $environment_outcome"
             preflight_failed=true
           fi
 
-          if [ "$environment_outcome" != "success" ] && \
-             { [ "$functional_outcome" = "skipped" ] || [ "$accessibility_outcome" = "skipped" ]; }; then
-            echo "Browser tests were skipped because OrangeHRM environment provisioning did not succeed."
+          if [ "$environment_outcome" = "success" ] && \
+             [ "$data_outcome" != "success" ]; then
+            echo "OrangeHRM functional test-data provisioning did not succeed: $data_outcome"
             preflight_failed=true
           fi
 
           if [ "$preflight_failed" = "true" ]; then
+            echo "Browser tests cannot be considered valid because preflight failed."
+            exit 1
+          fi
+
+          if [ "$functional_outcome" != "success" ]; then
+            echo "Functional Playwright tests did not succeed: $functional_outcome"
             exit 1
           fi
 
@@ -267,10 +274,8 @@ jobs:
             exit 1
           fi
 
-          if [ "$functional_outcome" != "success" ]; then
-            echo "Functional Playwright tests failed."
-            exit 1
-          fi
-
-          echo "Functional Playwright and AI evidence unit tests passed."
-          echo "Accessibility and AI analysis are informational."
+          echo "OrangeHRM environment setup passed."
+          echo "Functional test-data provisioning passed."
+          echo "Functional Playwright tests passed."
+          echo "AI evidence unit tests passed."
+          echo "Accessibility and AI analysis remain informational."

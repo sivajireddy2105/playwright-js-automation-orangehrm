@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect } from '@playwright/test'
 
 export class CandidatePage {
 
@@ -7,19 +7,39 @@ export class CandidatePage {
         this.page = page
 
         // Candidates Link item in the sub-navigation bar
-        this.candidatesLink = page.getByRole('link', { name: /Candidates/i, exact: true })
+        this.candidatesLink = page.getByRole('link', {
+            name: /Candidates/i,
+            exact: true
+        })
 
         // Candidates page
-        this.candidatesHeading = page.getByRole('heading', { name: /Candidates/i, exact: true })
+        this.candidatesHeading = page.getByRole('heading', {
+            name: /Candidates/i,
+            exact: true
+        })
 
-        this.addCandidateButton = page.getByRole('button', { name: /Add/i, exact: true })
+        this.addCandidateButton = page.getByRole('button', {
+            name: /Add/i,
+            exact: true
+        })
 
         // Add candidate page
-        this.addCandidateHeading = page.getByRole('heading', { name: /Add Candidate/i, exact: true })
+        this.addCandidateHeading = page.getByRole('heading', {
+            name: /Add Candidate/i,
+            exact: true
+        })
 
-        this.firstNameInput = page.locator('input[name="firstName"]')
-        this.middleNameInput = page.locator('input[name="middleName"]')
-        this.lastNameInput = page.locator('input[name="lastName"]')
+        this.firstNameInput = page.locator(
+            'input[name="firstName"]'
+        )
+
+        this.middleNameInput = page.locator(
+            'input[name="middleName"]'
+        )
+
+        this.lastNameInput = page.locator(
+            'input[name="lastName"]'
+        )
 
         this.vacancyDropdown = page
             .locator('.oxd-input-group')
@@ -31,16 +51,36 @@ export class CandidatePage {
             .filter({ hasText: 'Email' })
             .locator('input')
 
-        this.resumeInput = page.locator('input[type="file"].oxd-file-input')
+        this.resumeInput = page.locator(
+            'input[type="file"].oxd-file-input'
+        )
 
-        this.consentCheckbox = page.locator("//i[@class='oxd-icon bi-check oxd-checkbox-input-icon']")
+        this.consentCheckbox = page.locator(
+            '.oxd-checkbox-wrapper .oxd-checkbox-input'
+        )
 
-        this.saveButton = page.getByRole('button', { name: /Save/i, exact: true })
+        this.consentCheckboxInput = page.locator(
+            '.oxd-checkbox-wrapper input[type="checkbox"]'
+        )
+
+        this.saveButton = page.getByRole('button', {
+            name: /Save/i,
+            exact: true
+        })
 
         // Application stage
-        this.applicationStageHeading = page.getByRole('heading',
-            { name: /Application Stage/i, exact: true }
+        this.applicationStageHeading = page.getByRole('heading', {
+            name: /Application Stage/i,
+            exact: true
+        })
+
+        this.candidateRows = page.locator(
+            '.oxd-table-body .oxd-table-card'
         )
+
+        this.confirmDeleteButton = page.getByRole('button', {
+            name: 'Yes, Delete'
+        })
     }
 
 
@@ -65,57 +105,86 @@ export class CandidatePage {
 
 
     async addCandidate({
-        firstName, middleName, lastName, vacancy, email, resumeUpload
+        firstName,
+        middleName,
+        lastName,
+        vacancy,
+        email,
+        resumeUpload
     }) {
 
         await this.firstNameInput.fill(firstName)
+
         await this.middleNameInput.fill(middleName)
+
         await this.lastNameInput.fill(lastName)
 
         await this.vacancyDropdown.click()
 
-        const vacancyOption = this.page.getByRole('option',
-            { name: vacancy, exact: true }
-        )
+        const vacancyOption = this.page.getByRole('option', {
+            name: vacancy,
+            exact: true
+        })
 
         await expect(vacancyOption).toBeVisible()
+
         await vacancyOption.click()
 
         await this.emailInput.fill(email)
 
         await this.resumeInput.setInputFiles(resumeUpload)
 
-        await this.consentCheckbox.check()
-        await expect(this.consentCheckbox).toBeChecked()
+        await expect(this.consentCheckboxInput).toHaveCount(1)
+
+        if (!(await this.consentCheckboxInput.isChecked())) {
+            await this.consentCheckbox.click()
+        }
+
+        await expect(this.consentCheckboxInput).toBeChecked()
 
         await this.saveButton.click()
 
-        await expect(this.applicationStageHeading).toBeVisible({ timeout: 30000 })
+        await expect(this.applicationStageHeading).toBeVisible({
+            timeout: 30000
+        })
     }
 
 
     async verifyApplicationStage({
-        candidateName, vacancy, hiringManager, status
+        candidateName,
+        vacancy,
+        hiringManager,
+        status
     }) {
-        
+
         await expect(this.applicationStageHeading).toBeVisible()
 
-        const summaryValues = this.page.locator('p.oxd-text--p')
+        const summaryValues = this.page.locator(
+            'p.oxd-text--p'
+        )
 
         await expect(
-            summaryValues.filter({ hasText: candidateName })
+            summaryValues.filter({
+                hasText: candidateName
+            })
         ).toHaveText(candidateName)
 
         await expect(
-            summaryValues.filter({ hasText: vacancy })
+            summaryValues.filter({
+                hasText: vacancy
+            })
         ).toHaveText(vacancy)
 
         await expect(
-            summaryValues.filter({ hasText: hiringManager })
+            summaryValues.filter({
+                hasText: hiringManager
+            })
         ).toHaveText(hiringManager)
 
         await expect(
-            this.page.getByText(`Status: ${status}`, { exact: true })
+            this.page.getByText(`Status: ${status}`, {
+                exact: true
+            })
         ).toBeVisible()
     }
 
@@ -131,21 +200,84 @@ export class CandidatePage {
 
 
     async verifyCandidateInList({
-        candidateName, vacancy, hiringManager, status
+        candidateName,
+        vacancy,
+        hiringManager,
+        status
     }) {
 
-        const candidateRow = this.page
-            .locator('.oxd-table-body .oxd-table-card')
-            .filter({ hasText: candidateName })
+        const candidateRow = this.candidateRows.filter({
+            hasText: candidateName
+        })
 
         await expect(candidateRow).toHaveCount(1)
+
         await expect(candidateRow).toBeVisible()
 
         await expect(candidateRow).toContainText(candidateName)
+
         await expect(candidateRow).toContainText(vacancy)
+
         await expect(candidateRow).toContainText(hiringManager)
+
         await expect(candidateRow).toContainText(status)
 
         return candidateRow
+    }
+
+
+    // Delete a candidate by its unique name, if it exists.
+    async deleteCandidateIfExists(candidateName) {
+
+        await this.navigateToCandidates()
+
+        const candidateRow = this.candidateRows.filter({
+            hasText: candidateName
+        })
+
+        // Wait for the list results to render before deciding
+        // that the candidate does not exist.
+        try {
+            await expect(candidateRow).toHaveCount(1, {
+                timeout: 10000
+            })
+        } catch (error) {
+
+            const rowCount = await candidateRow.count()
+
+            if (rowCount === 0) {
+                console.log(
+                    `TC05 cleanup: candidate "${candidateName}" was not found`
+                )
+
+                return false
+            }
+
+            throw error
+        }
+
+        const deleteButton = candidateRow.locator(
+            'button:has(i.bi-trash)'
+        )
+
+        await expect(deleteButton).toBeVisible()
+
+        await deleteButton.click()
+
+        await expect(this.confirmDeleteButton).toBeVisible({
+            timeout: 30000
+        })
+
+        await this.confirmDeleteButton.click()
+
+        await expect(candidateRow).toHaveCount(0, {
+            timeout: 30000
+        })
+
+        console.log(
+            `TC05 cleanup: candidate "${candidateName}" deleted`
+        )
+
+        return true
     }
 }

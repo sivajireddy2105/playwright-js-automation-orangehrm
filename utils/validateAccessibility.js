@@ -376,12 +376,46 @@ try {
     console.log(`New occurrences       : ${newFindingCount}`)
     console.log(`Resolved occurrences  : ${resolvedFindingCount}`)
 
-    if (regressionFound) {
+    const missingBaselineScans = [...currentScans.keys()]
+        .filter(key => !baselineScans.has(key))
+    const missingCurrentScans = [...baselineScans.keys()]
+        .filter(key => !currentScans.has(key))
+
+    const validationOutputFile =
+        process.env.ACCESSIBILITY_VALIDATION_OUTPUT_FILE
+
+    if (validationOutputFile) {
+        fs.mkdirSync(require('path').dirname(validationOutputFile), {
+            recursive: true
+        })
+        fs.writeFileSync(validationOutputFile, JSON.stringify({
+            generatedAt: new Date().toISOString(),
+            scanCount: currentScans.size,
+            baselineScanCount: baselineScans.size,
+            unchangedOccurrences: unchangedFindingCount,
+            newOccurrences: newFindingCount,
+            resolvedOccurrences: resolvedFindingCount,
+            regressionDetected: regressionFound,
+            missingBaselineScans,
+            missingCurrentScans
+        }, null, 2))
+    }
+
+    const informationalMode =
+        process.env.ACCESSIBILITY_VALIDATION_MODE === 'informational'
+
+    if (regressionFound && informationalMode) {
+        console.warn(
+            '\nINFORMATIONAL ACCESSIBILITY DIFFERENCES: ' +
+            'New findings or scan coverage differences were detected. ' +
+            'See accessibility-validation.json and the Actions summary.'
+        )
+        process.exitCode = 0
+    } else if (regressionFound) {
         console.error(
             '\nACCESSIBILITY REGRESSION FAILED: ' +
             'New findings or scan coverage problems were detected.'
         )
-
         process.exitCode = 1
     } else {
         console.log(

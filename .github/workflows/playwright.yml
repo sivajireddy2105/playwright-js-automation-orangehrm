@@ -1,6 +1,7 @@
 name: Playwright Tests
 
 on:
+  workflow_dispatch:
   push:
     branches: [main, master]
   pull_request:
@@ -25,7 +26,91 @@ jobs:
       - name: Install Playwright Browsers
         run: npx playwright install --with-deps
 
-      # Start with a clean Allure result directory for this CI run.
+      - name: Provision Isolated OrangeHRM Environment
+        id: orangehrm-environment
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+
+          CI_DB_ROOT_PASSWORD="$(openssl rand -hex 32)"
+          CI_DB_APP_PASSWORD="$(openssl rand -hex 32)"
+          ORANGEHRM_ADMIN_USERNAME="ci_admin"
+          ORANGEHRM_ADMIN_PASSWORD="Aa1!$(openssl rand -hex 24)"
+          ORANGEHRM_BASE_URL="http://127.0.0.1:8080"
+          CI_APP_PORT="8080"
+
+          export CI_DB_ROOT_PASSWORD CI_DB_APP_PASSWORD
+          export ORANGEHRM_ADMIN_USERNAME ORANGEHRM_ADMIN_PASSWORD
+          export ORANGEHRM_BASE_URL CI_APP_PORT
+
+          echo "::add-mask::$CI_DB_ROOT_PASSWORD"
+          echo "::add-mask::$CI_DB_APP_PASSWORD"
+          echo "::add-mask::$ORANGEHRM_ADMIN_PASSWORD"
+
+          {
+            echo "CI_DB_ROOT_PASSWORD=$CI_DB_ROOT_PASSWORD"
+            echo "CI_DB_APP_PASSWORD=$CI_DB_APP_PASSWORD"
+            echo "ORANGEHRM_ADMIN_USERNAME=$ORANGEHRM_ADMIN_USERNAME"
+            echo "ORANGEHRM_ADMIN_PASSWORD=$ORANGEHRM_ADMIN_PASSWORD"
+            echo "ORANGEHRM_BASE_URL=$ORANGEHRM_BASE_URL"
+            echo "CI_APP_PORT=$CI_APP_PORT"
+          } >> "$GITHUB_ENV"
+
+          echo "---- Building and starting isolated OrangeHRM ----"
+
+          docker compose -p orangehrm-ci \
+            -f docker/orangehrm/compose.ci.yaml \
+            up -d --build --wait --wait-timeout 180
+
+          echo "---- Installing OrangeHRM ----"
+
+          docker compose -p orangehrm-ci \
+            -f docker/orangehrm/compose.ci.yaml \
+            exec -T \
+            -e CI_DB_ROOT_PASSWORD="$CI_DB_ROOT_PASSWORD" \
+            -e CI_DB_APP_PASSWORD="$CI_DB_APP_PASSWORD" \
+            -e ORANGEHRM_ADMIN_USERNAME="$ORANGEHRM_ADMIN_USERNAME" \
+            -e ORANGEHRM_ADMIN_PASSWORD="$ORANGEHRM_ADMIN_PASSWORD" \
+            -e ORANGEHRM_BASE_URL="$ORANGEHRM_BASE_URL" \
+            app php -f /usr/local/bin/install-ci.php
+
+          echo "---- Verifying database tables ----"
+
+          table_count="$(
+            docker compose -p orangehrm-ci \
+              -f docker/orangehrm/compose.ci.yaml \
+              exec -T \
+              -e MYSQL_PWD="$CI_DB_ROOT_PASSWORD" \
+              db mysql --protocol=TCP -uroot -Nse \
+              "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='orangehrm';"
+          )"
+
+          echo "OrangeHRM database table count: $table_count"
+
+          if [ "$table_count" -ne 171 ]; then
+            echo "Unexpected OrangeHRM database table count."
+            exit 1
+          fi
+
+          echo "---- Verifying OrangeHRM login endpoint ----"
+
+          curl --fail --silent --show-error --output /dev/null \
+            --retry 20 --retry-connrefused --retry-delay 3 \
+            "$ORANGEHRM_BASE_URL/web/index.php/auth/login"
+
+          echo "OrangeHRM environment is ready."
+
+      - name: Provision OrangeHRM Functional Test Data
+        id: test-data-provisioning
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' }}
+        continue-on-error: true
+        run: node scripts/provision-ci-test-data.mjs
+
+      - name: Run AI Evidence Unit Tests
+        id: ai-security-tests
+        continue-on-error: true
+        run: npm run test:ai-security
+
       - name: Prepare Allure Results
         run: |
           rm -rf allure-results agent-output
@@ -33,6 +118,7 @@ jobs:
 
       - name: Run Functional Playwright Tests
         id: functional-tests
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' && steps.test-data-provisioning.outcome == 'success' }}
         continue-on-error: true
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/functional
@@ -42,7 +128,8 @@ jobs:
         run: npx playwright test --workers=1 --grep-invert "TC09|TC10|TC11|TC12|TC13"
 
       - name: Run Accessibility Scans
-        if: ${{ always() && !cancelled() }}
+        id: accessibility-tests
+        if: ${{ always() && !cancelled() && steps.orangehrm-environment.outcome == 'success' && steps.test-data-provisioning.outcome == 'success' }}
         continue-on-error: true
         env:
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/accessibility
@@ -59,9 +146,28 @@ jobs:
       - name: Validate Accessibility Baseline (Informational)
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
+        env:
+          ACCESSIBILITY_VALIDATION_MODE: informational
+          ACCESSIBILITY_VALIDATION_OUTPUT_FILE: reports/accessibility/accessibility-validation.json
         run: npm run validate:accessibility
 
-      # AI analysis is advisory and remains disabled by default.
+      - name: Generate Accessibility Finding History (Non-Gating)
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          ACCESSIBILITY_HISTORY_FILE: reports/accessibility/ci-accessibility-finding-history.json
+        run: |
+          mkdir -p reports/accessibility
+          cp config/accessibility-finding-history.json "$ACCESSIBILITY_HISTORY_FILE"
+          npm run history:accessibility
+
+      - name: Generate Accessibility Execution Summary
+        if: ${{ always() && !cancelled() }}
+        continue-on-error: true
+        env:
+          ACCESSIBILITY_SUMMARY_EXPECTED_SCANS: '15'
+        run: npm run summary:accessibility
+
       - name: Run AI Failure Analysis (Non-Gating)
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
@@ -70,7 +176,6 @@ jobs:
           AI_EVIDENCE_FILE: reports/ai/functional-playwright-results.json
         run: npm run test:ai-analysis
 
-      # Inspect the combined functional and accessibility Allure results.
       - name: Generate Allure Agent Report
         if: ${{ always() && !cancelled() }}
         continue-on-error: true
@@ -79,6 +184,15 @@ jobs:
             --output ./agent-output/ci-inspection \
             --report auto \
             --goal "Review the OrangeHRM Playwright functional and accessibility test execution. Identify test failures and reporting issues."
+
+      - name: Stop Isolated OrangeHRM Environment
+        if: ${{ always() }}
+        continue-on-error: true
+        run: |
+          CI_DB_ROOT_PASSWORD="${CI_DB_ROOT_PASSWORD:-ci-cleanup-placeholder}" \
+            docker compose -p orangehrm-ci \
+              -f docker/orangehrm/compose.ci.yaml \
+              down --volumes --remove-orphans
 
       - name: Upload Playwright Reports
         if: ${{ always() && !cancelled() }}
@@ -128,10 +242,40 @@ jobs:
       - name: Finalize CI Result
         if: ${{ always() }}
         run: |
-          if [ "${{ steps.functional-tests.outcome }}" != "success" ]; then
-            echo "Functional Playwright tests failed."
+          environment_outcome="${{ steps.orangehrm-environment.outcome }}"
+          data_outcome="${{ steps.test-data-provisioning.outcome }}"
+          functional_outcome="${{ steps.functional-tests.outcome }}"
+          accessibility_outcome="${{ steps.accessibility-tests.outcome }}"
+          preflight_failed=false
+
+          if [ "$environment_outcome" != "success" ]; then
+            echo "OrangeHRM environment setup did not succeed: $environment_outcome"
+            preflight_failed=true
+          fi
+
+          if [ "$environment_outcome" = "success" ] && \
+             [ "$data_outcome" != "success" ]; then
+            echo "OrangeHRM functional test-data provisioning did not succeed: $data_outcome"
+            preflight_failed=true
+          fi
+
+          if [ "$preflight_failed" = "true" ]; then
+            echo "Browser tests cannot be considered valid because preflight failed."
             exit 1
           fi
 
+          if [ "$functional_outcome" != "success" ]; then
+            echo "Functional Playwright tests did not succeed: $functional_outcome"
+            exit 1
+          fi
+
+          if [ "${{ steps.ai-security-tests.outcome }}" != "success" ]; then
+            echo "AI evidence unit tests failed."
+            exit 1
+          fi
+
+          echo "OrangeHRM environment setup passed."
+          echo "Functional test-data provisioning passed."
           echo "Functional Playwright tests passed."
-          echo "Accessibility and AI analysis are informational."
+          echo "AI evidence unit tests passed."
+          echo "Accessibility and AI analysis remain informational."

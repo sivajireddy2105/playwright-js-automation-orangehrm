@@ -6,6 +6,7 @@ import { DashboardPage } from '../pages/DashboardPage'
 import { PIMPage } from '../pages/PIMPage'
 import { UserManagementPage } from '../pages/UserManagementPage'
 import { generateAccessibilityReport, logAccessibilityResults } from '../utils/accessibilityReporter'
+import { adminCredentials } from '../utils/testCredentials'
 
 test('TC09 - Run accessibility scan on Login page', async ({ page }, testInfo) => {
 
@@ -31,7 +32,7 @@ test('TC10 - Run accessibility scan on Dashboard page', async ({ page }, testInf
 
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 30000 })
 
-    await loginPage.login('Admin', 'admin123')
+    await loginPage.login(adminCredentials.username, adminCredentials.password)
 
     await expect(page).toHaveURL(/\/dashboard\/index/, { timeout: 30000 })
 
@@ -50,7 +51,7 @@ test('TC11 - Run accessibility scan on Employee List page', async ({ page }, tes
 
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 30000 })
 
-    await loginPage.login('Admin', 'admin123')
+    await loginPage.login(adminCredentials.username, adminCredentials.password)
 
     await pimPage.navigateToPIM()
     await pimPage.navigateToEmployeeList()
@@ -73,7 +74,7 @@ test('TC12 - Run accessibility scan on System Users page', async ({ page }, test
 
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 30000 })
 
-    await loginPage.login('Admin', 'admin123')
+    await loginPage.login(adminCredentials.username, adminCredentials.password)
 
     await dashboardPage.navigateToAdmin()
     await userManagementPage.verifySystemUsersPage()
@@ -93,7 +94,7 @@ test('TC13 - Run accessibility scan on Add User page', async ({ page }, testInfo
 
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 30000 })
 
-    await loginPage.login('Admin', 'admin123')
+    await loginPage.login(adminCredentials.username, adminCredentials.password)
 
     await dashboardPage.navigateToAdmin()
     await userManagementPage.verifySystemUsersPage()

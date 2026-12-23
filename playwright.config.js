@@ -1,5 +1,6 @@
 // @ts-check
 import { defineConfig, devices } from '@playwright/test';
+import 'dotenv/config';
 
 /**
  * Read environment variables from file.
@@ -12,10 +13,16 @@ import { defineConfig, devices } from '@playwright/test';
 /**
  * @see https://playwright.dev/docs/test-configuration
  */
+const baseURL = process.env.ORANGEHRM_BASE_URL?.trim();
+if (!baseURL) {
+  throw new Error(
+    'Missing required OrangeHRM base URL. Set ORANGEHRM_BASE_URL in the environment or .env file before running Playwright tests.'
+  );
+}
+
 export default defineConfig({
   testDir: './tests',
-
-  globalSetup: './utils/accessibilityGlobalSetup.js',
+  testIgnore: '**/ai-sanitization.test.js',
 
   /* Run tests in files in parallel */
   // fullyParallel: true,
@@ -24,8 +31,8 @@ export default defineConfig({
   /* Retry on CI only */
   retries: process.env.CI ? 2 : 0,
   /* Opt out of parallel tests on CI. */
-  workers: process.env.CI ? 1 : undefined,
-  // workers: 1,
+  // workers: process.env.CI ? 1 : undefined,
+  workers: 1,
   /* Reporter to use. See https://playwright.dev/docs/test-reporters */
 
   reporter: [
@@ -59,8 +66,7 @@ export default defineConfig({
   /* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
   use: {
     /* Base URL to use in actions like `await page.goto('')`. */
-    // baseURL: 'http://localhost:3000',
-    baseURL: 'https://opensource-demo.orangehrmlive.com/',
+    baseURL,
     // headless: false,
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',

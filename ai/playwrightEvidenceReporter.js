@@ -28,6 +28,39 @@ class PlaywrightEvidenceReporter {
   onTestEnd(test, result) {
     const error = result.error || (result.errors && result.errors[0]) || null;
 
+    // Capture annotations added both before and during test execution.
+    const annotations = (result.annotations || []).map((annotation) => ({
+      type: sanitizeDiagnosticText(annotation.type, 80),
+      description: sanitizeDiagnosticText(
+        annotation.description || '',
+        500
+      )
+    }));
+
+    // Identify tests where only part of the intended scenario was validated.
+    const hasPartialValidationAnnotation = annotations.some(
+      (annotation) =>
+        annotation.description.startsWith('PARTIALLY VALIDATED:')
+    );
+
+    // Preserve compatibility with existing NOT VALIDATED annotations.
+    const hasNotValidatedAnnotation = annotations.some(
+      (annotation) =>
+        annotation.description.startsWith('NOT VALIDATED:')
+    );
+
+    // Distinguish complete, partial, skipped, and failed outcomes.
+    const validationState =
+      result.status !== 'passed'
+        ? result.status === 'skipped'
+          ? 'not_validated'
+          : result.status
+        : hasPartialValidationAnnotation
+          ? 'partially_validated'
+          : hasNotValidatedAnnotation
+            ? 'not_validated'
+            : 'validated';
+
     // This artifact is local diagnostic evidence.
     // The analyzer applies a second, stricter allow-list before API transmission.
     this.tests.push({
@@ -44,6 +77,8 @@ class PlaywrightEvidenceReporter {
         60
       ),
       status: result.status,
+      validationState,
+      annotations,
       retry: result.retry,
       durationMs: result.duration,
       error: error
@@ -69,7 +104,11 @@ class PlaywrightEvidenceReporter {
       tests: this.tests
     };
 
-    fs.writeFileSync(outputPath, JSON.stringify(payload, null, 2), 'utf8');
+    fs.writeFileSync(
+      outputPath,
+      JSON.stringify(payload, null, 2),
+      'utf8'
+    );
   }
 }
 

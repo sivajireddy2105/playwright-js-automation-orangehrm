@@ -1,8 +1,7 @@
-import { expect } from "@playwright/test"
+import { expect } from '@playwright/test'
 
 export class PIMPage {
 
-    // This page object covers the OrangeHRM PIM area: navigation, employee search, and employee creation.
     constructor(page) {
         this.page = page
 
@@ -12,58 +11,69 @@ export class PIMPage {
 
         this.employeeListLink = page.getByRole('link', { name: 'Employee List', exact: true })
 
-        // Employee list and search locators used to locate records after creation.
+        // Employee list and search locators.
         this.searchEmployeeId = page
             .locator('.oxd-input-group')
             .filter({ hasText: 'Employee Id' })
             .locator('input')
+
         this.searchButton = page.getByRole('button', { name: 'Search' })
         this.employeeTable = page.locator('.oxd-table')
         this.employeeRows = this.employeeTable.locator('.oxd-table-body .oxd-table-card')
 
-        // Add employee form locators used when creating a new record.
+        // Add employee form locators.
         this.addEmployeeButton = page.locator(
             '//button[@class="oxd-button oxd-button--medium oxd-button--secondary"]'
         )
+
         this.firstName = page.getByPlaceholder('First Name')
         this.middleName = page.getByPlaceholder('Middle Name')
         this.lastName = page.getByPlaceholder('Last Name')
-        this.saveButton = page.getByRole('button', { name: ' Save ', exact: true })
+
+        this.saveButton = page.getByRole('button', {
+            name: ' Save ',
+            exact: true
+        })
+
         this.loadingSpinner = page.locator('.oxd-loading-spinner').first()
         this.formLoader = page.locator('.oxd-form-loader')
 
-
-        // Employee id collides with the existing id
+        // Employee ID duplicate validation.
         this.employeeIdError = page
             .locator('.oxd-input-group')
             .filter({ hasText: 'Employee Id' })
             .getByText('Employee Id already exists')
 
-        // Employee detail page locators used to confirm the record was saved correctly.
+        // Employee details page locators.
         this.employeeFullName = page.locator('div.orangehrm-edit-employee-name')
+
         this.employeeId = page
             .locator('.oxd-input-group')
             .filter({ hasText: 'Employee Id' })
             .locator('input')
 
-
-        // PIM page table element locators
+        // Employee list action buttons.
         this.editIcon = page.locator('button:has(i.bi-pencil-fill)')
         this.deleteIcon = page.locator('button:has(i.bi-trash)')
 
-        // Confirmation dialog box after deleting the employee on PIM page
+        // Delete confirmation.
         this.confirmDeleteButton = page.getByRole('button', {
             name: 'Yes, Delete'
         })
 
-        // Mandatory field validation
-        this.lastNameRequiredError = this.lastName
-            .locator('xpath=../following-sibling::span[contains(@class, "oxd-input-field-error-message")]')
+        // Mandatory field validation.
+        this.lastNameRequiredError = this.lastName.locator(
+            'xpath=../following-sibling::span[contains(@class, "oxd-input-field-error-message")]'
+        )
 
+        // Create Login Details controls.
+        this.createLoginDetailsToggle = page.locator(
+            '.oxd-switch-wrapper .oxd-switch-input'
+        )
 
-        // Login credentials elements
-        this.createLoginDetailsToggle = page.locator('.oxd-switch-wrapper .oxd-switch-input')
-        this.createLoginDetailsCheckbox = page.locator('.oxd-switch-wrapper input[type="checkbox"]')
+        this.createLoginDetailsCheckbox = page.locator(
+            '.oxd-switch-wrapper input[type="checkbox"]'
+        )
 
         this.userNameInput = page
             .locator('.oxd-input-group')
@@ -75,17 +85,42 @@ export class PIMPage {
             .filter({ hasText: 'Username' })
             .getByText('Username already exists', { exact: true })
 
-
         this.enabledRadio = page.locator('input[type="radio"][value="1"]')
 
-        this.passwordInput = page.locator('input[type="password"]').first()
+        // Password locators.
+        // Password
+        // Password
+        this.passwordInput = page
+            .locator('.oxd-input-group')
+            .filter({ hasText: 'Password' })
+            .filter({ hasNotText: 'Confirm Password' })
+            .locator('input')
+            .first()
 
-        this.confirmPasswordInput = page.locator('input[type="password"]').nth(1)
+        // Confirm Password
+        this.confirmPasswordInput = page
+            .locator('.oxd-input-group')
+            .filter({ hasText: 'Confirm Password' })
+            .locator('input')
+            .last()
 
-        this.passwordMismatchError = page.getByText('Passwords do not match', { exact: true })
+        this.passwordMismatchError = page.getByText(
+            'Passwords do not match',
+            { exact: true }
+        )
+
+        // Creation failure diagnostics.
+        this.validationMessages = page.locator(
+            '.oxd-input-field-error-message'
+        )
+
+        this.toastMessages = page.locator(
+            '.oxd-toast-content-text'
+        )
     }
 
-    // Open the PIM module from the left navigation.
+
+    // Open the PIM module.
     async navigateToPIM() {
         await this.pimMenu.click()
 
@@ -95,9 +130,8 @@ export class PIMPage {
     }
 
 
-    // Open the employee details page by clicking the retrieved employee row.
+    // Open an employee record for editing.
     async editEmployee(row) {
-
         await row.locator(this.editIcon).click()
 
         await expect(this.page).toHaveURL(
@@ -107,15 +141,19 @@ export class PIMPage {
 
         await this.waitForEmployeeFormReady()
 
-        await expect(this.lastName).toBeVisible({ timeout: 30000 })
+        await expect(this.lastName).toBeVisible({
+            timeout: 30000
+        })
     }
 
 
-    // Delete the employee represented by the retrieved employee row.
+    // Delete an employee.
     async deleteEmployee(row) {
         await row.locator(this.deleteIcon).click()
 
-        await expect(this.confirmDeleteButton).toBeVisible({ timeout: 30000 })
+        await expect(this.confirmDeleteButton).toBeVisible({
+            timeout: 30000
+        })
 
         await expect(this.confirmDeleteButton).toBeEnabled({
             timeout: 30000
@@ -125,7 +163,7 @@ export class PIMPage {
     }
 
 
-    // Search for an employee by ID and verify that no matching record exists.
+    // Verify that an employee no longer exists.
     async verifyEmployeeDeleted(employeeId) {
         await expect(this.searchEmployeeId).toBeVisible({
             timeout: 30000
@@ -135,9 +173,15 @@ export class PIMPage {
 
         await expect(this.searchEmployeeId).toHaveValue(employeeId)
 
+        const responsePromise =
+            this.waitForEmployeeListResponse(employeeId)
+
         await this.searchButton.click()
 
-        const deletedEmployeeRow = this.getEmployeeRowById(employeeId)
+        await responsePromise
+
+        const deletedEmployeeRow =
+            this.getEmployeeRowById(employeeId)
 
         await expect(deletedEmployeeRow).toHaveCount(0, {
             timeout: 30000
@@ -145,7 +189,7 @@ export class PIMPage {
     }
 
 
-    // Open the add employee form and wait for the first input field to be ready.
+    // Open the Add Employee form.
     async navigateToAddEmployee() {
         await expect(this.addEmployeeButton).toBeVisible({
             timeout: 30000
@@ -165,9 +209,12 @@ export class PIMPage {
         await expect(this.firstName).toBeVisible({
             timeout: 30000
         })
+
+        await expect(this.firstName).toBeEditable()
     }
 
-    // Fill the employee personal information and submit the form to create the record.
+
+    // Create an employee without login details.
     async addNewEmployee(firstName, middleName, lastName) {
         await this.firstName.fill(firstName)
         await this.middleName.fill(middleName)
@@ -175,31 +222,13 @@ export class PIMPage {
 
         await this.saveButton.click()
 
-        const duplicateEmployeeId = await this.employeeIdError
-            .waitFor({
-                state: 'visible',
-                timeout: 5000
-            })
-            .then(() => true)
-            .catch(() => false)
+        // Confirm successful creation.
+        await this.waitForEmployeeCreation()
 
-        if (duplicateEmployeeId) {
-            const uniqueEmployeeId = String(
-                Math.floor(100000 + Math.random() * 900000)
-            )
+        // Capture the generated Employee ID immediately.
+        const generatedEmployeeId = await this.getEmployeeId()
 
-            await this.employeeId.fill(uniqueEmployeeId)
-
-            await expect(this.employeeId).toHaveValue(uniqueEmployeeId)
-
-            await this.saveButton.click()
-        }
-
-        await expect(this.page).toHaveURL(
-            /\/pim\/viewPersonalDetails\/empNumber\/\d+/,
-            { timeout: 30000 }
-        )
-
+        // Verify the saved employee details.
         await expect(this.firstName).toBeVisible({
             timeout: 30000
         })
@@ -208,51 +237,62 @@ export class PIMPage {
             timeout: 30000
         })
 
-        await expect(this.employeeId).toHaveValue(/\S+/, {
-            timeout: 30000
-        })
-
         await expect(this.firstName).toHaveValue(firstName)
         await expect(this.middleName).toHaveValue(middleName)
         await expect(this.lastName).toHaveValue(lastName)
+
+        return generatedEmployeeId
     }
 
 
-    // Update any combination of employee name fields provided by the test.
-    async updateEmployeeDetails({ firstName, middleName, lastName } = {}) {
+    // Update employee information.
+    async updateEmployeeDetails({
+        firstName,
+        middleName,
+        lastName
+    } = {}) {
 
         await this.waitForEmployeeFormReady()
 
-        if (firstName != undefined) {
+        if (firstName !== undefined) {
             await this.firstName.click()
             await this.firstName.press('Control+A')
             await this.firstName.press('Backspace')
+
             await expect(this.firstName).toHaveValue('')
+
             await this.firstName.fill(firstName)
+
             await expect(this.firstName).toHaveValue(firstName)
         }
 
-        if (middleName != undefined) {
+        if (middleName !== undefined) {
             await this.middleName.click()
             await this.middleName.press('Control+A')
             await this.middleName.press('Backspace')
+
             await expect(this.middleName).toHaveValue('')
+
             await this.middleName.fill(middleName)
+
             await expect(this.middleName).toHaveValue(middleName)
         }
 
-        if (lastName != undefined) {
+        if (lastName !== undefined) {
             await this.lastName.click()
             await this.lastName.press('Control+A')
             await this.lastName.press('Backspace')
+
             await expect(this.lastName).toHaveValue('')
+
             await this.lastName.fill(lastName)
+
             await expect(this.lastName).toHaveValue(lastName)
         }
     }
 
 
-    // Save the updated employee information in employee details page
+    // Save updated employee information.
     async saveEmployeeDetails() {
         const updatedFirstName = await this.firstName.inputValue()
         const updatedMiddleName = await this.middleName.inputValue()
@@ -278,9 +318,14 @@ export class PIMPage {
     }
 
 
-    // Return to the employee list page so the newly created person can be searched and validated.
+    // Return to Employee List.
     async navigateToEmployeeList() {
+        const responsePromise =
+            this.waitForEmployeeListResponse()
+
         await this.employeeListLink.click()
+
+        await responsePromise
 
         await expect(this.page).toHaveURL(
             /\/pim\/viewEmployeeList/,
@@ -297,7 +342,7 @@ export class PIMPage {
     }
 
 
-    // Search with the Employee Id after the employee information changes
+    // Search for an employee by ID.
     async searchEmployeeById(employeeId) {
         await expect(this.searchEmployeeId).toBeVisible({
             timeout: 30000
@@ -307,7 +352,12 @@ export class PIMPage {
 
         await expect(this.searchEmployeeId).toHaveValue(employeeId)
 
+        const responsePromise =
+            this.waitForEmployeeListResponse(employeeId)
+
         await this.searchButton.click()
+
+        await responsePromise
 
         const matchingEmployeeRow =
             this.getEmployeeRowById(employeeId)
@@ -324,17 +374,37 @@ export class PIMPage {
     }
 
 
+    // Return the employee row matching the supplied ID.
     getEmployeeRowById(employeeId) {
         return this.employeeRows.filter({
-            has: this.page.locator(
-                '.oxd-table-cell:nth-child(2)',
-                { hasText: employeeId }
-            )
+            has: this.page
+                .locator('.oxd-table-cell:nth-child(2)')
+                .getByText(String(employeeId), { exact: true })
         })
     }
 
+    // Search for an employee and return the number of matching records.
+    async searchEmployeeCountById(employeeId) {
+        await expect(this.searchEmployeeId).toBeVisible({
+            timeout: 30000
+        })
 
-    // Match the visible employee row against the expected employee ID after employee info changes
+        await this.searchEmployeeId.fill(String(employeeId))
+
+        const responsePromise =
+            this.waitForEmployeeListResponse(employeeId)
+
+        await this.searchButton.click()
+
+        await responsePromise
+
+        const employeeRow = this.getEmployeeRowById(employeeId)
+
+        return await employeeRow.count()
+    }
+
+
+    // Find an employee by ID.
     async findEmployeeById(employeeId) {
         const row = this.getEmployeeRowById(employeeId)
 
@@ -350,24 +420,27 @@ export class PIMPage {
     }
 
 
-    // Validate the mandatory error message appearance for lastname
+    // Verify mandatory Last Name validation.
     async verifyLastNameRequired() {
-
-        await expect(this.lastNameRequiredError).toBeVisible({ timeout: 10000 })
+        await expect(this.lastNameRequiredError).toBeVisible({
+            timeout: 10000
+        })
     }
 
 
-    // Enter the lastname and validate the required error message hidden behvaior
+    // Enter Last Name and verify the required error disappears.
     async enterLastName(lastName) {
-
         await this.lastName.fill(lastName)
 
         await expect(this.lastName).toHaveValue(lastName)
-        await expect(this.lastNameRequiredError).toBeHidden({ timeout: 10000 })
+
+        await expect(this.lastNameRequiredError).toBeHidden({
+            timeout: 10000
+        })
     }
 
 
-    // Validate the create login dtails state
+    // Enable Create Login Details.
     async enableCreateLoginDetails() {
         await expect(this.createLoginDetailsCheckbox).not.toBeChecked()
 
@@ -375,22 +448,28 @@ export class PIMPage {
 
         await expect(this.createLoginDetailsCheckbox).toBeChecked()
 
-        await expect(this.userNameInput).toBeVisible({ timeout: 10000 })
-        await expect(this.passwordInput).toBeVisible({ timeout: 10000 })
-        await expect(this.confirmPasswordInput).toBeVisible({ timeout: 10000 })
+        await expect(this.userNameInput).toBeVisible({
+            timeout: 10000
+        })
+
+        await expect(this.passwordInput).toBeVisible({
+            timeout: 10000
+        })
+
+        await expect(this.confirmPasswordInput).toBeVisible({
+            timeout: 10000
+        })
     }
 
 
-    // Validate whether the enabled status is checked by default
+    // Verify the default login status.
     async verifyLoginDetailsDefaults() {
-
         await expect(this.enabledRadio).toBeChecked()
     }
 
 
-    // Enter the appropriate login details
+    // Enter login credentials.
     async enterLoginDetails(userName, password, confirmPassword) {
-
         await this.userNameInput.fill(userName)
         await this.passwordInput.fill(password)
         await this.confirmPasswordInput.fill(confirmPassword)
@@ -401,61 +480,49 @@ export class PIMPage {
     }
 
 
-    // Validate that an existing username is rejected
+    // Verify duplicate username validation.
     async verifyUsernameAlreadyExists() {
+        await expect(this.usernameAlreadyExistsError).toBeVisible({
+            timeout: 30000
+        })
 
-        await expect(this.usernameAlreadyExistsError).toBeVisible({ timeout: 30000 })
-
-        await expect(this.usernameAlreadyExistsError).toHaveText('Username already exists')
+        await expect(this.usernameAlreadyExistsError).toHaveText(
+            'Username already exists'
+        )
     }
 
 
-    // Validate the password mismatch error appears
+    // Verify password mismatch validation.
     async verifyPasswordMismatch() {
-
-        await expect(this.passwordMismatchError).toBeVisible({ timeout: 10000 })
+        await expect(this.passwordMismatchError).toBeVisible({
+            timeout: 10000
+        })
     }
 
 
-    // correct the mismatched password to align with the password field
+    // Correct the confirmation password.
     async correctConfirmPassword(password) {
-
         await this.confirmPasswordInput.fill(password)
 
         await expect(this.confirmPasswordInput).toHaveValue(password)
-        await expect(this.passwordMismatchError).toBeHidden({ timeout: 10000 })
+
+        await expect(this.passwordMismatchError).toBeHidden({
+            timeout: 10000
+        })
     }
 
 
-    // Save the login credentials and validate the redirection to the personal details page
+    // Save employee with ESS login details.
     async saveNewEmployee() {
         await this.saveButton.click()
 
-        const duplicateEmployeeId = await this.employeeIdError
-            .waitFor({
-                state: 'visible',
-                timeout: 5000
-            })
-            .then(() => true)
-            .catch(() => false)
+        // Confirm successful employee creation.
+        await this.waitForEmployeeCreation()
 
-        if (duplicateEmployeeId) {
-            const uniqueEmployeeId = String(
-                Math.floor(100000 + Math.random() * 900000)
-            )
+        // Capture the generated Employee ID immediately.
+        const generatedEmployeeId = await this.getEmployeeId()
 
-            await this.employeeId.fill(uniqueEmployeeId)
-
-            await expect(this.employeeId).toHaveValue(uniqueEmployeeId)
-
-            await this.saveButton.click()
-        }
-
-        await expect(this.page).toHaveURL(
-            /\/pim\/viewPersonalDetails\/empNumber\/\d+/,
-            { timeout: 30000 }
-        )
-
+        // Verify the saved employee form.
         await expect(this.loadingSpinner).toBeHidden({
             timeout: 30000
         })
@@ -467,9 +534,55 @@ export class PIMPage {
         await expect(this.lastName).toBeVisible({
             timeout: 30000
         })
+
+        return generatedEmployeeId
     }
 
 
+    // Capture the employee creation failure details.
+    async waitForEmployeeCreation() {
+        try {
+            await expect(this.page).toHaveURL(
+                /\/pim\/viewPersonalDetails\/empNumber\/\d+/,
+                { timeout: 30000 }
+            )
+
+            return true
+        } catch (error) {
+            // Capture diagnostics only while the page is still available.
+            let currentUrl = 'Page or browser already closed'
+            let validationMessages = []
+            let toastMessages = []
+
+            if (!this.page.isClosed()) {
+                try {
+                    currentUrl = this.page.url()
+
+                    validationMessages =
+                        await this.validationMessages.allTextContents()
+
+                    toastMessages =
+                        await this.toastMessages.allTextContents()
+                } catch (diagnosticError) {
+                    console.log(
+                        'Unable to collect additional diagnostics:',
+                        diagnosticError.message
+                    )
+                }
+            }
+
+            console.error('\n========== EMPLOYEE CREATION FAILURE ==========')
+            console.error('Current URL:', currentUrl)
+            console.error('Validation messages:', validationMessages)
+            console.error('Toast messages:', toastMessages)
+            console.error('Original error:', error.message)
+            console.error('================================================\n')
+
+            throw error
+        }
+    }
+
+    // Retrieve the generated Employee ID.
     async getEmployeeId() {
         await expect(this.employeeId).toHaveValue(/\S+/, {
             timeout: 30000
@@ -479,6 +592,7 @@ export class PIMPage {
     }
 
 
+    // Wait until the employee form is ready.
     async waitForEmployeeFormReady() {
         await expect(this.formLoader).toBeHidden({
             timeout: 30000
@@ -496,5 +610,46 @@ export class PIMPage {
             trial: true,
             timeout: 30000
         })
+    }
+
+
+    // Wait for the Employee List API response.
+    async waitForEmployeeListResponse(employeeId) {
+        const response = await this.page.waitForResponse(response => {
+            const request = response.request()
+
+            if (request.method() !== 'GET') {
+                return false
+            }
+
+            const url = new URL(response.url())
+
+            if (!url.pathname.endsWith('/api/v2/pim/employees')) {
+                return false
+            }
+
+            if (
+                url.searchParams.get('includeEmployees') !==
+                'onlyCurrent'
+            ) {
+                return false
+            }
+
+            const responseEmployeeId =
+                url.searchParams.get('employeeId')
+
+            return employeeId
+                ? responseEmployeeId === String(employeeId)
+                : !responseEmployeeId
+        }, {
+            timeout: 30000
+        })
+
+        expect(
+            response.ok(),
+            `Employee list API request failed: ${response.status()} ${response.url()}`
+        ).toBeTruthy()
+
+        return response
     }
 }

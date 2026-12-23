@@ -10,7 +10,7 @@ test('TC02 - Verify that the application rejects invalid authentication credenti
 
     // Act: open the login page and submit invalid credentials.
     await page.goto('/', { waitUntil: 'domcontentloaded', timeout: 30000 })
-    await loginPage.login(
+    await loginPage.loginWithInvalidCredentials(
         adminCredentials.username,
         `${adminCredentials.password}-invalid`
     )

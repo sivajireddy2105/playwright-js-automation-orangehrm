@@ -173,10 +173,12 @@ export class LeavePage {
             '.oxd-table-loader'
         )
 
-        this.noLeaveListRecords = page.getByText(
-            'No Records Found',
-            { exact: true }
-        )
+        this.noLeaveListRecords = page
+            .locator('.orangehrm-paper-container')
+            .locator('.orangehrm-header-container')
+            .getByText('No Records Found', {
+                exact: true
+            })
 
         this.leaveListRows = this.page
             .locator('.oxd-table-body .oxd-table-row')
@@ -662,10 +664,6 @@ export class LeavePage {
             )
         }
 
-        await expect(this.leaveListLoader).toBeHidden({
-            timeout: 30000
-        })
-
         await expect.poll(
             async () => {
                 const loaderVisible =
@@ -900,9 +898,13 @@ export class LeavePage {
     async replaceDateValue(locator, date) {
         await expect(locator).toBeVisible()
 
-        await locator.clear()
+        await locator.click()
+        await locator.press('Control+A')
+        await locator.press('Backspace')
+        await locator.pressSequentially(date)
 
-        await locator.fill(date)
+        // Commit the date value.
+        await locator.press('Tab')
 
         await expect(locator).toHaveValue(date)
     }

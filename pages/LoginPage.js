@@ -38,8 +38,10 @@ export class LoginPage {
 
         const loginOrigin = new URL(this.page.url()).origin
 
+        // Submit credentials exactly once.
         await this.loginButton.click()
 
+        // Wait for successful authentication or invalid credentials.
         await expect.poll(
             async () => {
 
@@ -69,6 +71,22 @@ export class LoginPage {
                 timeout: 20000,
                 intervals: [250, 500, 1000]
             }
-        ).not.toBe('pending')
+        ).toBe('authenticated')
+    }
+
+    async loginWithInvalidCredentials(username, password) {
+
+        await expect(this.usernameInput).toBeVisible()
+
+        await this.usernameInput.fill(username)
+        await this.passwordInput.fill(password)
+
+        await this.loginButton.click()
+
+        await expect(this.invalidCredentialsError).toBeVisible({
+            timeout: 15000
+        })
+
+        await expect(this.authenticatedUserMenu).toBeHidden()
     }
 }
